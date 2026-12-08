@@ -239,6 +239,20 @@ decision about the plugin. Sessions start in its `lite` mode
 (`CAVEMAN_DEFAULT_MODE` in `env`; the plugin's own default is `full`), and
 `/caveman <level>` switches for the current session.
 
+### Grilling
+
+`morph` ships `morph:grilling` and `/morph:grill-me`, copied from Matt Pocock's
+skills (MIT, pinned to a tag; see `plugins/morph/THIRD_PARTY_NOTICES.md`). Type
+`/morph:grill-me` before a plan to be interviewed in rounds until no assumption
+is left; the result feeds the plan in `.claude/plans/`. `morph:grilling` can
+also start on its own when you ask to be grilled.
+
+The whole upstream set (grilling, tdd, triage, wayfinder and more, 27 skills)
+installs on request instead: `MORPH_WITH_MATTPOCOCK_SKILLS=1 ./install.sh`
+adds the `mattpocock` marketplace at `MATTPOCOCK_SKILLS_REF` from `versions.env`
+and keeps the choice in your `settings.personal.json`. Keep only one `grilling`
+switched on: with both, two skills answer the same request.
+
 ## Knowledge graph
 
 `install.sh` installs graphify, and `graphify install --platform claude` adds
