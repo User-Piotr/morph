@@ -208,7 +208,7 @@ if [[ "$SERVER" == plugin_* ]]; then
 fi
 
 if [[ "$TOOL" =~ $WRITE_MARKERS ]]; then
-  verdict "MCP tool $TOOL_NAME looks like a write. Confirm it before it runs."
+  verdict "MCP tool $TOOL_NAME looks like a write."
 fi
 
 if [[ "$TOOL" =~ $READ_MARKERS ]]; then
