@@ -35,6 +35,9 @@ jobs:
       - name: investigator write hook
         run: bash claude/tests/investigator-writes.sh
 
+      - name: learnings reply parsing
+        run: bash claude/tests/learnings-reply.sh
+
   plugin:
     runs-on: ubuntu-latest
     steps:

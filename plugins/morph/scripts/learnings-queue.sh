@@ -179,11 +179,9 @@ REVIEW="$REPO/.claude/claude-md-review.md"
     --max-budget-usd 1.00 \
     --output-format json)"
   RESULT="$(printf '%s' "$OUT" | jq -r '.result // empty' 2>/dev/null)"
-  # The marker should be the first line, but the child sometimes writes a
-  # sentence before it; take the first line that is a marker, and what follows.
-  MARK="$(printf '%s\n' "$RESULT" | grep -n -m1 -E '^[[:space:]]*(PROPOSAL[[:space:]]*$|NOTHING)' | cut -d: -f1)"
-  FIRST="$(printf '%s\n' "$RESULT" | sed -n "${MARK:-1}p" | tr -d '[:space:]')"
-  ENTRY="$(printf '%s\n' "$RESULT" | tail -n +"$(( ${MARK:-1} + 1 ))")"
+  # shellcheck source=learnings-reply.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/learnings-reply.sh"
+  learnings_parse "$RESULT"
   # Accept a proposal only in the agreed shape: a dated heading first, and a
   # size no review entry needs. Anything else is logged, never written.
   if [[ "$FIRST" == "PROPOSAL" ]] \
@@ -203,7 +201,7 @@ REVIEW="$REPO/.claude/claude-md-review.md"
   elif [[ "$FIRST" == NOTHING* ]]; then
     OUTCOME="nothing"
     NOTE="$(printf '%s\n' "$ENTRY" | tr -s '[:space:]' ' ')"
-    [[ -n "${NOTE// /}" ]] || NOTE="$(printf '%s\n' "$RESULT" | head -n 1)"
+    [[ -n "${NOTE// /}" ]] || NOTE="$(printf '%s\n' "$RESULT" | sed -n "${MARK:-1}p")"
   else
     OUTCOME="unparsed"
     NOTE="$(printf '%s\n' "${RESULT:-$OUT}" | tr -s '[:space:]' ' ' | cut -c1-500)"
