@@ -169,6 +169,37 @@ else
   log "no CONTEXT7_API_KEY in .env — context7 runs unauthenticated (lower rate limit)"
 fi
 
+# Optional third-party skills: Matt Pocock's set (grilling, grill-me, tdd, …),
+# pinned to a tag in versions.env, installed only on request:
+#   MORPH_WITH_MATTPOCOCK_SKILLS=1 ./install.sh
+# morph ships its own copy of grilling and grill-me; with this set on as well
+# the two `grilling` skills compete, so keep one of them switched on.
+# The choice is personal: it goes to the overlay, never to the template.
+if [ "${MORPH_WITH_MATTPOCOCK_SKILLS:-}" = 1 ]; then
+  MP_SPEC="mattpocock/skills#$MATTPOCOCK_SKILLS_REF"
+  have_ref="$(jq -r '.mattpocock.source.ref // empty' "$KNOWN_MARKETPLACES" 2>/dev/null || true)"
+  if [ -n "$have_ref" ] && [ "$have_ref" != "$MATTPOCOCK_SKILLS_REF" ]; then
+    claude plugin marketplace remove mattpocock >/dev/null && log "mattpocock skills $have_ref -> $MATTPOCOCK_SKILLS_REF"
+  fi
+  claude plugin marketplace list 2>/dev/null | grep -qw mattpocock \
+    || claude plugin marketplace add "$MP_SPEC" >/dev/null || log "marketplace add failed — run: claude plugin marketplace add $MP_SPEC"
+  if plugin_present mattpocock-skills@mattpocock; then
+    claude plugin update mattpocock-skills@mattpocock >/dev/null 2>&1 || true
+  else
+    claude plugin install mattpocock-skills@mattpocock >/dev/null && log "installed mattpocock-skills@mattpocock ($MATTPOCOCK_SKILLS_REF)"
+  fi
+  MP_DELTA="$(mktemp)"
+  jq -n --arg r "$MATTPOCOCK_SKILLS_REF" '{
+    extraKnownMarketplaces: {mattpocock: {source: {source: "github", repo: "mattpocock/skills", ref: $r}}},
+    enabledPlugins: {"mattpocock-skills@mattpocock": true}}' > "$MP_DELTA"
+  OVERLAY="$CLAUDE_HOME/settings.personal.json"
+  [ -f "$OVERLAY" ] || echo '{}' > "$OVERLAY"
+  if [ "$(settings_merge "$OVERLAY" "$MP_DELTA" | jq -S .)" != "$(jq -S . "$OVERLAY")" ]; then
+    settings_fold "$MP_DELTA" "$OVERLAY" "kept in settings.personal.json"
+  fi
+  rm -f "$MP_DELTA"
+fi
+
 settings_generate
 PLUGIN_STATE="$(claude plugin list 2>/dev/null | grep -A4 -F "$CORE" || true)"
 case "$PLUGIN_STATE" in
