@@ -92,6 +92,9 @@ Without this repository's policy:
 `/plugin install morph@morph` and, for the DevOps knowledge,
 `/plugin install devops@morph` and enable it.
 
+To start sessions as Morph, set `"agent": "morph:morph"` in
+`~/.claude/settings.json` or run `claude --agent morph:morph`.
+
 ## Versions and updates
 
 The `morph` marketplace is added at `ref: "stable"`, a branch that moves only
