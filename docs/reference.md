@@ -92,6 +92,11 @@ Without this repository's policy:
 `/plugin install morph@morph` and, for the DevOps knowledge,
 `/plugin install devops@morph` and enable it.
 
+A plugin can no longer make its agent the session default, so start sessions
+as Morph yourself: add `"agent": "morph:morph"` to your `~/.claude/settings.json`,
+or run `claude --agent morph:morph`. Without it the session runs as plain Claude
+Code and Morph is available only as a subagent.
+
 ## Versions and updates
 
 The `morph` marketplace is added at `ref: "stable"`, a branch that moves only
