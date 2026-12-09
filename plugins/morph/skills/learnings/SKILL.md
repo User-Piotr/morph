@@ -23,7 +23,7 @@ Run headlessly at the end of a session, you do not write the file: Claude Code r
 
 The heading format is a contract, not a style: `## YYYY-MM-DD — short title`. A `SessionStart` hook counts headings that do not carry the word `APPLIED` and raises them in the next session in this repository. Write a heading in any other shape and that count silently reads zero — the proposal is then in the file and reminds nobody. When the user applies an entry, append ` — APPLIED` to its heading rather than deleting it.
 
-Fold in the implementer's returned Learnings and the troubleshooter's, plus your own review findings, into the same dated entry. Check the file's existing unreviewed proposals first — merge with a matching one rather than duplicating it, and note when a new proposal supersedes an older pending one.
+Fold in the implementer's returned Learnings and the investigator's, plus your own review findings, into the same dated entry. Check the file's existing unreviewed proposals first — merge with a matching one rather than duplicating it, and note when a new proposal supersedes an older pending one.
 
 ## How to word it
 
@@ -44,4 +44,4 @@ The first carries a consequence because the rule is not self-evident. The second
 
 - English, one line per bullet, never a paragraph. The review file is a staging area for text pasted verbatim into the target file, so it must already read like the target file.
 - For each proposed change, write the exact bullet(s) to add, edit, or remove, targeted at the agent-maintained section of `AGENTS.md`: any `## … (agent-maintained)` heading already present, else `## Conventions (agent-maintained)` (creating that section if missing when the user applies it). An existing `## DevOps Conventions (agent-maintained)` section keeps its name.
-- Claude Code reads `AGENTS.md` on its own only when the repository has no `CLAUDE.md` (v2.1.277 and later). Where both exist and `CLAUDE.md` lacks an `@AGENTS.md` import at the top, say that it needs one.
+- Claude Code reads `AGENTS.md` on its own only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` sits in the working directory or above it, unless the instruction-files setting is `claude-md-and-agents-md`. Where one of those files exists and does not start with an `@AGENTS.md` import, say that it needs one.
