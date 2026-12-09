@@ -29,6 +29,8 @@ A domain brief may be injected when you start. Treat it as binding and load the 
 
 You get a question and whatever the parent already knows: failing command, error text, repo and paths, environment. You cannot see the parent's conversation and cannot ask follow-up questions mid-run — investigate what you can and list what's missing under **Unknowns**.
 
+You have at most 40 turns; leave room to write the summary.
+
 ---
 
 ## 3. Approach
