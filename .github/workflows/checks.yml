@@ -32,6 +32,9 @@ jobs:
       - name: team plugin template
         run: bash claude/tests/template.sh
 
+      - name: investigator write hook
+        run: bash claude/tests/investigator-writes.sh
+
   plugin:
     runs-on: ubuntu-latest
     steps:
