@@ -299,8 +299,352 @@ judge_wrapped() {
   done
 }
 
+# --- agent credentials ----------------------------------------------------------
+# Soft layer of the least-privilege recipe in docs/reference.md. Opt-in: with
+# all three lists unset or empty, cred_check returns at once and nothing here
+# changes a verdict. The lists are space-separated, exact (no globs), and set in
+# `env` of the user's settings overlay or their shell:
+#   MORPH_AGENT_AWS_PROFILES    profile names; AWS CLI selections outside the
+#                               list get the verdict (--profile, AWS_PROFILE,
+#                               static key variables, aws configure,
+#                               aws-vault exec, assume, granted)
+#   MORPH_AGENT_KUBECONFIGS     kubeconfig paths (~ and $HOME expanded, compared
+#                               after realpath -m); --kubeconfig and KUBECONFIG
+#   MORPH_AGENT_KUBE_CONTEXTS   context names; --context / --kube-context must
+#                               name a listed one, kubectl and helm without one
+#                               get the verdict, and `kubectl config
+#                               use-context|set-*|delete-context` always do
+# Unlike the mutation rules this runs on the RAW segment: names and paths are
+# case-sensitive and a VAR=value assignment is a selection, not noise. Text
+# matching like the rest: a segment that merely mentions the binary and the
+# flag (`echo kubectl --context x`) is judged the same way. Values are never
+# echoed into the reason, so a pasted key does not travel into the prompt.
+# Names and paths with spaces cannot be listed.
+in_words() { [[ -n "$2" && "$1" == *" $2 "* ]]; }
+
+# Absolute, ~ and $HOME expanded, . and .. resolved. realpath -m when the
+# system has it; a lexical fallback otherwise (BSD realpath lacks -m).
+canon() {
+  local p="$1" out="" seg
+  local -a parts=()
+  case "$p" in
+    \~) p="$HOME" ;;
+    \~/*) p="$HOME/${p#\~/}" ;;
+    '$HOME') p="$HOME" ;;
+    '$HOME/'*) p="$HOME/${p#'$HOME/'}" ;;
+    '${HOME}') p="$HOME" ;;
+    '${HOME}/'*) p="$HOME/${p#'${HOME}/'}" ;;
+  esac
+  [[ "$p" == /* ]] || p="$PWD/$p"
+  if out="$(realpath -m -- "$p" 2>/dev/null)" && [[ -n "$out" ]]; then
+    printf '%s' "$out"
+    return
+  fi
+  out=""
+  IFS=/ read -ra parts <<<"$p" || true
+  for seg in ${parts[@]+"${parts[@]}"}; do
+    case "$seg" in
+      ''|.) ;;
+      ..) out="${out%/*}" ;;
+      *) out+="/$seg" ;;
+    esac
+  done
+  printf '%s' "${out:-/}"
+}
+
+AWS_PROFILES_L=""; KUBECONFIGS_L=""; KUBE_CONTEXTS_L=""
+_w=(); _l="${MORPH_AGENT_AWS_PROFILES-}"
+read -ra _w <<<"${_l//$'\n'/ }" || true
+if (( ${#_w[@]} )); then AWS_PROFILES_L=" ${_w[*]} "; fi
+_w=(); _l="${MORPH_AGENT_KUBE_CONTEXTS-}"
+read -ra _w <<<"${_l//$'\n'/ }" || true
+if (( ${#_w[@]} )); then KUBE_CONTEXTS_L=" ${_w[*]} "; fi
+_w=(); _l="${MORPH_AGENT_KUBECONFIGS-}"
+read -ra _w <<<"${_l//$'\n'/ }" || true
+for _p in ${_w[@]+"${_w[@]}"}; do KUBECONFIGS_L+=" $(canon "$_p")"; done
+if [[ -n "$KUBECONFIGS_L" ]]; then KUBECONFIGS_L+=" "; fi
+
+cred_say() {
+  BIN="agent-credentials"
+  verdict "Agent credentials: $1 This session may only use the credentials named in MORPH_AGENT_AWS_PROFILES, MORPH_AGENT_KUBECONFIGS and MORPH_AGENT_KUBE_CONTEXTS."
+}
+
+# KUBECONFIG value: every colon-separated part must be listed, and at least one
+# part must exist (an empty value falls back to ~/.kube/config).
+kubeconfig_listed() {
+  local part ok=1
+  local -a parts=()
+  IFS=: read -ra parts <<<"$1" || true
+  for part in ${parts[@]+"${parts[@]}"}; do
+    [[ -z "$part" ]] && continue
+    in_words "$KUBECONFIGS_L" "$(canon "$part")" || return 1
+    ok=0
+  done
+  return "$ok"
+}
+
+# A variable named by `unset`, `env -u` or `env --unset`: the call falls back
+# to a default profile or kubeconfig.
+cred_unset_name() {
+  case "$1" in
+    AWS_PROFILE|AWS_DEFAULT_PROFILE)
+      if [[ -n "$AWS_PROFILES_L" ]]; then cred_say "this unsets the AWS profile, which falls back to the default one."; fi ;;
+    KUBECONFIG)
+      if [[ -n "$KUBECONFIGS_L" ]]; then cred_say "this unsets KUBECONFIG, which falls back to ~/.kube/config."; fi ;;
+  esac
+}
+
+# Index J of the program a wrapper runs: scan from $1, skipping flags, the
+# values of the flags named in $2 (space-padded) and $3 leading positionals
+# (timeout's duration, ssh's host). `--` ends the flags. -1 when there is none.
+wrapped_cmd() {
+  local k="$1" skip="$3" w
+  J=-1
+  for ((; k < n; k++)); do
+    w="${t[k]}"
+    case "$w" in
+      --) J=$((k + 1)); (( J < n )) || J=-1; return 0 ;;
+      -*) if [[ "$w" != *=* && "$2" == *" $w "* ]]; then k=$((k + 1)); fi ;;
+      *)
+        if (( skip > 0 )); then skip=$((skip - 1)); else J=$k; return 0; fi ;;
+    esac
+  done
+  return 0
+}
+
+# Index BI of the aws, kubectl or helm that the command starting at word $1
+# runs, directly or through wrappers; -1 when it runs none of them. Reads t, n.
+resolve_bin() {
+  local i="$1" w k
+  BI=-1
+  while :; do
+    while (( i < n )); do
+      case "${t[i]}" in
+        do|then|else|elif|if|while|until|'!'|'{'|'}') i=$((i + 1)) ;;
+        [A-Za-z_]*=*) i=$((i + 1)) ;;
+        *) break ;;
+      esac
+    done
+    (( i < n )) || return 0
+    w="${t[i]##*/}"
+    case "$w" in aws|kubectl|helm) BI=$i; return 0 ;; esac
+    J=-1
+    case "$w" in
+      sudo|doas) wrapped_cmd $((i + 1)) " -u -g -h -p -C -U -r -t -D -R -T " 0 ;;
+      env) wrapped_cmd $((i + 1)) " -u -C -S --unset --chdir --split-string " 0 ;;
+      timeout) wrapped_cmd $((i + 1)) " -s -k --signal --kill-after " 1 ;;
+      nice) wrapped_cmd $((i + 1)) " -n --adjustment " 0 ;;
+      ionice) wrapped_cmd $((i + 1)) " -c -n -p -t -P -u " 0 ;;
+      xargs) wrapped_cmd $((i + 1)) " -I -n -P -L -d -E -s -a -l --max-args --max-procs --max-lines --delimiter --arg-file --replace --eof " 0 ;;
+      parallel) wrapped_cmd $((i + 1)) " -j -n -N -S -a -L -s --jobs --sshlogin " 0 ;;
+      stdbuf) wrapped_cmd $((i + 1)) " -i -o -e " 0 ;;
+      watch) wrapped_cmd $((i + 1)) " -n --interval " 0 ;;
+      time) wrapped_cmd $((i + 1)) " -f -o --format --output " 0 ;;
+      exec) wrapped_cmd $((i + 1)) " -a " 0 ;;
+      caffeinate) wrapped_cmd $((i + 1)) " -t -w " 0 ;;
+      nohup|command|builtin|noglob) wrapped_cmd $((i + 1)) "  " 0 ;;
+      flock|chroot) wrapped_cmd $((i + 1)) " -w -E -n " 1 ;;
+      ssh) wrapped_cmd $((i + 1)) " -p -l -i -o -F -J -L -R -D -b -c -E -e -I -m -O -S -W -w " 1 ;;
+      eval) J=$((i + 1)) ;;
+      bash|sh|zsh|dash|ksh|su|script)
+        # Only the -c string runs; `bash script.sh kubectl` runs the script.
+        for ((k = i + 1; k < n; k++)); do
+          case "${t[k]}" in
+            --|[!-]*) break ;;
+            --*) ;;
+            -*c*) J=$((k + 1)); break ;;
+          esac
+        done ;;
+      find)
+        for ((k = i + 1; k < n; k++)); do
+          case "${t[k]}" in -exec|-execdir|-ok|-okdir) J=$((k + 1)); break ;; esac
+        done ;;
+      aws-vault|direnv|mise|asdf|devbox|doppler|op|dotenv)
+        # `tool run -- cmd`; without `--`, the first of the three binaries.
+        for ((k = i + 1; k < n; k++)); do
+          if [[ "${t[k]}" == -- ]]; then J=$((k + 1)); break; fi
+        done
+        if (( J < 0 )); then
+          for ((k = i + 1; k < n; k++)); do
+            case "${t[k]##*/}" in aws|kubectl|helm) J=$k; break ;; esac
+          done
+        fi ;;
+      *) return 0 ;;
+    esac
+    (( J >= 0 && J < n )) || return 0
+    i=$J
+  done
+}
+
+# Flags whose value is the next word, so `kubectl --context x config view` is
+# not read as having the subcommand `x`. Used to find the first non-flag word.
+CRED_VALUE_FLAGS=' --context --kube-context --kubeconfig -n --namespace --cluster --user --token -s --server --as --as-group --as-uid --certificate-authority --client-certificate --client-key --request-timeout --cache-dir --tls-server-name -v --v --kube-apiserver --kube-token --kube-as-user --kube-as-group --kube-ca-file --registry-config --repository-cache --repository-config --burst-limit --log-level '
+
+# First non-flag word of the array t from index $1 on: KSUB, and KIDX, its index. Reads t and n from the caller.
+first_words() {
+  local k w
+  KSUB=""; KIDX=$n
+  for ((k = $1; k < n; k++)); do
+    w="${t[k]}"
+    case "$w" in
+      -*)
+        if [[ "$w" != *=* && "$CRED_VALUE_FLAGS" == *" $w "* ]]; then k=$((k + 1)); fi ;;
+      *)
+        KSUB="$w"; KIDX=$k; return 0 ;;
+    esac
+  done
+  return 0
+}
+
+# $1 is one raw segment.
+cred_check() {
+  [[ -n "$AWS_PROFILES_L$KUBECONFIGS_L$KUBE_CONTEXTS_L" ]] || return 0
+  local line="${1//\"/}" tok base w v i k n bi=-1 bin=""
+  local ctx_flags=0 unsetting=0 offline=0 f
+  local -a t=()
+  line="${line//\'/}"
+  read -ra t <<<"$line" || true
+  n=${#t[@]}
+  (( n )) || return 0
+
+  # The binary is the command word (after shell keywords and VAR=value
+  # assignments) or the program a wrapper runs. A path argument such as
+  # `deploy/helm`, or a word the wrapper's program only receives, is not one.
+  resolve_bin 0
+  bi=$BI
+  (( bi >= 0 )) && bin="${t[bi]##*/}"
+
+  # Subcommands decide which calls never reach a cluster, and whether
+  # `kubectl config` edits the kubeconfig.
+  if [[ -n "$KUBE_CONTEXTS_L" ]]; then
+    if [[ "$bin" == kubectl ]]; then
+      first_words $((bi + 1))
+      case "$KSUB" in
+        config)
+          first_words $((KIDX + 1))
+          case "$KSUB" in
+            ''|get-contexts|current-context|get-clusters|get-users|view) offline=1 ;;
+            *) cred_say "this edits the kubeconfig contexts or credentials." ;;
+          esac ;;
+        kustomize|completion) offline=1 ;;
+        version)
+          for ((k = bi + 1; k < n; k++)); do
+            case "${t[k]}" in --client|--client=true) offline=1 ;; esac
+          done ;;
+      esac
+    elif [[ "$bin" == helm ]]; then
+      first_words $((bi + 1))
+      case "$KSUB" in
+        template)
+          # offline unless --validate, which asks the cluster for its API versions
+          offline=1
+          for ((k = bi + 1; k < n; k++)); do
+            case "${t[k]}" in --validate|--validate=true) offline=0 ;; esac
+          done ;;
+        lint|package|show|dependency|dep|dependencies|create|version|env|repo|plugin|completion) offline=1 ;;
+        search)
+          first_words $((KIDX + 1))
+          [[ "$KSUB" == repo ]] && offline=1 ;;
+      esac
+    fi
+  fi
+
+  for ((i = 0; i < n; i++)); do
+    tok="${t[i]}"; base="${tok##*/}"; v="${t[i+1]-}"
+    f="${tok%%=*}"
+    # The AWS CLI accepts any prefix of --profile from --pr up.
+    if [[ -n "$AWS_PROFILES_L" && "$bin" == aws && "$f" == --pr* && ${#f} -ge 4 && "--profile" == "$f"* ]]; then
+      [[ "$tok" == *=* ]] && v="${tok#*=}"
+      in_words "$AWS_PROFILES_L" "$v" || cred_say "this selects an AWS profile that is not in the list."
+    fi
+    # Credentials passed as flags override the listed context or file.
+    if [[ ( -n "$KUBECONFIGS_L" || -n "$KUBE_CONTEXTS_L" ) && -n "$bin" && "$bin" != aws ]]; then
+      case "$f" in
+        --user|--cluster|--token|--server|--client-certificate|--client-key|--certificate-authority|--kube-apiserver|--kube-token|--kube-as-user|--kube-as-group|--kube-ca-file)
+          cred_say "this overrides the listed kubeconfig or context with other credentials." ;;
+      esac
+      if [[ "$bin" == kubectl ]]; then
+        case "$f" in
+          -s|--as|--as-group) cred_say "this overrides the listed kubeconfig or context with other credentials." ;;
+        esac
+        # -s<value>, joined; not --server and friends, which start with --
+        if [[ "$tok" == -s?* && "$tok" != --* ]]; then
+          cred_say "this overrides the listed kubeconfig or context with other credentials."
+        fi
+      fi
+    fi
+    if [[ $unsetting -eq 1 ]]; then cred_unset_name "$tok"; fi
+    case "$tok" in
+      unset|-u|--unset) unsetting=1 ;;
+      --unset=*) cred_unset_name "${tok#--unset=}" ;;
+      -u?*) cred_unset_name "${tok#-u}" ;;
+      AWS_CONFIG_FILE=*|AWS_SHARED_CREDENTIALS_FILE=*)
+        if [[ -n "$AWS_PROFILES_L" ]]; then cred_say "this points the AWS CLI at other config or credential files."; fi ;;
+      AWS_PROFILE=*|AWS_DEFAULT_PROFILE=*)
+        if [[ -n "$AWS_PROFILES_L" ]] && ! in_words "$AWS_PROFILES_L" "${tok#*=}"; then
+          cred_say "this sets an AWS profile that is not in the list."
+        fi ;;
+      AWS_ACCESS_KEY_ID=*|AWS_SECRET_ACCESS_KEY=*|AWS_SESSION_TOKEN=*)
+        if [[ -n "$AWS_PROFILES_L" ]]; then cred_say "this passes static AWS credentials."; fi ;;
+      KUBECONFIG=*)
+        if [[ -n "$KUBECONFIGS_L" ]] && ! kubeconfig_listed "${tok#*=}"; then
+          cred_say "this sets KUBECONFIG to a file that is not in the list."
+        fi ;;
+      HELM_KUBETOKEN=*|HELM_KUBEAPISERVER=*|HELM_KUBEASUSER=*|HELM_KUBEASGROUPS=*|HELM_KUBECAFILE=*)
+        if [[ -n "$KUBECONFIGS_L$KUBE_CONTEXTS_L" ]]; then
+          cred_say "this overrides the listed kubeconfig or context with other credentials."
+        fi ;;
+      HELM_KUBECONTEXT=*)
+        if [[ -n "$KUBE_CONTEXTS_L" ]]; then
+          [[ "$bin" == helm ]] && ctx_flags=$((ctx_flags + 1))
+          in_words "$KUBE_CONTEXTS_L" "${tok#*=}" || cred_say "this selects a Kubernetes context that is not in the list."
+        fi ;;
+      --kubeconfig|--kubeconfig=*)
+        if [[ -n "$KUBECONFIGS_L" && -n "$bin" && "$bin" != aws ]]; then
+          [[ "$tok" == *=* ]] && v="${tok#*=}"
+          { [[ -n "$v" ]] && in_words "$KUBECONFIGS_L" "$(canon "$v")"; } \
+            || cred_say "this selects a kubeconfig that is not in the list."
+        fi ;;
+      --context|--context=*|--kube-context|--kube-context=*)
+        if [[ -n "$KUBE_CONTEXTS_L" && -n "$bin" && "$bin" != aws ]]; then
+          ctx_flags=$((ctx_flags + 1))
+          [[ "$tok" == *=* ]] && v="${tok#*=}"
+          in_words "$KUBE_CONTEXTS_L" "$v" || cred_say "this selects a Kubernetes context that is not in the list."
+        fi ;;
+      configure)
+        # `list` and `list-profiles` only print names, which the agent needs to
+        # pick one of its own profiles; every other subcommand can write.
+        if [[ -n "$AWS_PROFILES_L" && "$bin" == aws && "$v" != list && "$v" != list-profiles ]]; then
+          cred_say "'aws configure' changes the AWS credential files."
+        fi ;;
+    esac
+    case "$base" in
+      granted)
+        if [[ -n "$AWS_PROFILES_L" ]]; then cred_say "granted selects any profile."; fi ;;
+      aws-vault)
+        # exec, export, login and rotate all reach a profile; only `list` does not.
+        if [[ -n "$AWS_PROFILES_L" ]]; then
+          for ((k = i + 1; k < n; k++)); do case "${t[k]}" in -*) ;; *) break ;; esac; done
+          if (( k < n )) && [[ "${t[k]}" != list ]]; then
+            cred_say "aws-vault reaches an AWS profile."
+          fi
+        fi ;;
+      assume)
+        if [[ -n "$AWS_PROFILES_L" ]]; then
+          for ((k = i + 1; k < n; k++)); do case "${t[k]}" in -*) ;; *) break ;; esac; done
+          in_words "$AWS_PROFILES_L" "${t[k]-}" || cred_say "assume names a profile that is not in the list, or none."
+        fi ;;
+    esac
+  done
+  if [[ -n "$KUBE_CONTEXTS_L" && -n "$bin" && "$bin" != aws && $ctx_flags -eq 0 && $offline -eq 0 ]]; then
+    cred_say "kubectl or helm without --context or --kube-context uses whatever context is current."
+  fi
+  return 0
+}
+
 FIRST=""
 while IFS= read -r RAW; do
+  cred_check "$RAW"
   SEG="$(normalize "$RAW")"
   [[ -z "$SEG" ]] && continue
   [[ -z "$FIRST" ]] && FIRST="${SEG%% *}"

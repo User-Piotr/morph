@@ -19,6 +19,7 @@ trap 'rm -rf "$CLAUDE_CONFIG_DIR"' EXIT
 
 # A value inherited from the caller's shell would colour every row.
 unset MORPH_INTERACTIVE_AGENTS MORPH_READ_ONLY_SERVERS MORPH_TRUSTED_MARKETPLACES
+unset MORPH_AGENT_AWS_PROFILES MORPH_AGENT_KUBECONFIGS MORPH_AGENT_KUBE_CONTEXTS
 
 FAIL=0
 PASS=0
@@ -170,6 +171,320 @@ MORPH_INTERACTIVE_AGENTS="" b deny "top:team:lead"                  "git push or
 # Unset: today's behaviour.
 b deny "top:team:lead"                                              "git push origin main"
 m deny "top:team:lead"                                              mcp__ado__repo_pull_request_write
+
+# --- Bash: agent credentials -------------------------------------------------
+# Opt-in lists, set per row as prefix assignments so nothing leaks. Names and
+# paths are placeholders. With all three unset every command below passes.
+b allow "" "aws s3 ls --profile admin"
+b allow "" "AWS_PROFILE=admin aws s3 ls"
+b allow "" "kubectl --kubeconfig ~/.kube/config get pods"
+b allow "" "kubectl --context admin get pods"
+b allow "" "kubectl config use-context admin"
+b allow "" "aws configure"
+b allow "" "assume admin"
+# empty values count as unset
+MORPH_AGENT_AWS_PROFILES="" MORPH_AGENT_KUBECONFIGS=" " MORPH_AGENT_KUBE_CONTEXTS="" b allow "" "aws s3 ls --profile admin"
+
+# AWS profiles
+P="team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws s3 ls --profile team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws s3 ls --profile=team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "AWS_PROFILE=team-ro aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws sso login --sso-session team-agent"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws sso login --profile team-ro"
+MORPH_AGENT_AWS_PROFILES="other $P" b allow "" "aws s3 ls --profile other"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profile=admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profile team-ro-x"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profile Team-RO"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws --region eu-west-1 --profile admin s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profile 'admin'"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "AWS_PROFILE=admin aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "AWS_DEFAULT_PROFILE=admin aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "export AWS_PROFILE=admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "env AWS_PROFILE=admin aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" 'AWS_PROFILE="admin" aws s3 ls'
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "AWS_ACCESS_KEY_ID=AKIAEXAMPLE aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "export AWS_SECRET_ACCESS_KEY=example"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "env AWS_SESSION_TOKEN=example aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws configure"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws configure set region eu-west-1"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws configure get aws_access_key_id --profile team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws configure list-profiles"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws configure list --profile team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws --profile team-ro configure"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws sso login --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws-vault exec admin -- aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws-vault exec --no-session admin -- aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws-vault exec team-ro -- aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws-vault export team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws-vault login team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws-vault rotate team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws-vault list"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws-vault --debug list"
+# shortened --profile, every prefix from --pr up
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --pr admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --pro admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --prof admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profi admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profil admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --pr=admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --prof=admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --profil=admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "aws s3 ls --pr"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws s3 ls --pr team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws s3 ls --prof=team-ro"
+# unset, empty, and other config files
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "unset AWS_PROFILE"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "unset -v AWS_PROFILE"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "env -u AWS_PROFILE aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "env --unset=AWS_PROFILE aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "env --unset AWS_PROFILE aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "AWS_PROFILE= aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" 'AWS_PROFILE="" aws s3 ls'
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "export AWS_PROFILE="
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "AWS_CONFIG_FILE=/tmp/other aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "export AWS_SHARED_CREDENTIALS_FILE=/tmp/other"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "env AWS_CONFIG_FILE=/tmp/other aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "unset FOO"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "env -u FOO aws s3 ls"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws configure list"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "aws configure list-profiles"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "assume admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "assume"
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "assume team-ro"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "granted exec"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "sudo aws s3 ls --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" $'echo ok\naws s3 ls --profile admin'
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" "echo ok && aws s3 ls --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P b ask   "" 'bash -c "aws s3 ls --profile admin"'
+MORPH_AGENT_AWS_PROFILES=$P b deny  "sub:morph:investigator" "aws s3 ls --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P b allow "sub:morph:investigator" "aws s3 ls --profile team-ro"
+# the AWS list leaves Kubernetes alone
+MORPH_AGENT_AWS_PROFILES=$P b allow "" "kubectl --context admin get pods"
+
+# Kubeconfig files
+K="/home/agent/.kube/agent"
+TILDE="~"   # literal; the guard expands it itself
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "kubectl --kubeconfig $K get pods"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "kubectl --kubeconfig=$K get pods"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "helm --kubeconfig $K list"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "KUBECONFIG=$K kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "export KUBECONFIG=$K"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "kubectl --kubeconfig /home/agent/x/../.kube/agent get pods"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "kubectl --kubeconfig /home/agent/.kube//agent get pods"
+MORPH_AGENT_KUBECONFIGS=$TILDE/.kube/agent HOME=/home/agent b allow "" "kubectl --kubeconfig ~/.kube/agent get pods"
+MORPH_AGENT_KUBECONFIGS=$TILDE/.kube/agent HOME=/home/agent b allow "" 'kubectl --kubeconfig $HOME/.kube/agent get pods'
+MORPH_AGENT_KUBECONFIGS=$K HOME=/home/agent b allow "" "kubectl --kubeconfig ~/.kube/agent get pods"
+MORPH_AGENT_KUBECONFIGS=$K HOME=/home/agent b ask   "" "kubectl --kubeconfig ~/.kube/config get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "kubectl --kubeconfig /home/agent/.kube/config get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "kubectl --kubeconfig=/home/agent/.kube/config get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "kubectl --kubeconfig /home/agent/.kube/agent-x get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "kubectl --kubeconfig /home/agent/.kube/agent/../config get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "helm --kubeconfig /home/admin/kc list"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "kubectl --kubeconfig get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "KUBECONFIG=/home/admin/kc kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "export KUBECONFIG=/home/admin/kc"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "env KUBECONFIG=/home/admin/kc kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "KUBECONFIG=/home/admin/kc helm list"
+# colon list: every part must be listed
+MORPH_AGENT_KUBECONFIGS="$K /home/agent/.kube/second" b allow "" "KUBECONFIG=$K:/home/agent/.kube/second kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "KUBECONFIG=$K:/home/admin/kc kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "KUBECONFIG=/home/admin/kc:$K kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "unset KUBECONFIG"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "env -u KUBECONFIG kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b ask   "" "env --unset=KUBECONFIG kubectl get pods"
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "unset FOO"
+MORPH_AGENT_KUBECONFIGS=$K b deny  "sub:morph:investigator" "kubectl --kubeconfig /home/admin/kc get pods"
+# the kubeconfig list leaves AWS alone
+MORPH_AGENT_KUBECONFIGS=$K b allow "" "aws s3 ls --profile admin"
+
+# Kubernetes contexts
+C="agent-ro"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context agent-ro get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context=agent-ro get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm --kube-context agent-ro list"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm list --kube-context=agent-ro"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl -n x --context agent-ro get pods"
+MORPH_AGENT_KUBE_CONTEXTS="a $C" b allow "" "kubectl --context a get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context admin get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context=admin get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro-x get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm --kube-context admin list"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro --context admin get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm list"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "sudo kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "echo ok && kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config use-context agent-ro"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config use-context admin"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config set-context --current --namespace x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config set-credentials u"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config set-cluster c"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config delete-context admin"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config rename-context a b"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config unset users.x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config delete-user x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config delete-cluster x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro config set x y"
+# the plain reads pass, with no context flag too
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl config get-contexts"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl config current-context"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl config get-clusters"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl config get-users"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl config view"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context agent-ro config view"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context admin config view"
+# flags that override the listed context or file
+for fl in --user --cluster --token --server --client-certificate --client-key --certificate-authority --kube-apiserver --kube-token --kube-as-user --kube-as-group --kube-ca-file; do
+  MORPH_AGENT_KUBE_CONTEXTS=$C b ask "" "kubectl --context agent-ro $fl x get pods"
+  MORPH_AGENT_KUBE_CONTEXTS=$C b ask "" "kubectl --context agent-ro $fl=x get pods"
+  MORPH_AGENT_KUBECONFIGS=$K  b ask "" "kubectl --kubeconfig $K $fl x get pods"
+  MORPH_AGENT_KUBECONFIGS=$K  b ask "" "helm --kubeconfig $K $fl=x list"
+done
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask "" "kubectl --context agent-ro -s https://other get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context agent-ro get pods --user-x"
+MORPH_AGENT_AWS_PROFILES=$P  b allow "" "kubectl get pods --token x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b deny  "sub:morph:investigator" "kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "sub:morph:investigator" "kubectl --context agent-ro get pods"
+# a context list does not read kubectl-free commands
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "ls --context admin"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "terraform plan"
+# the mutation rules still apply on top of an allowed selection
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro delete pod x"
+
+# Only the command word, or the word a wrapper runs, counts as the binary
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "cd helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "ls deploy/helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "git diff -- charts/helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "grep -rn kubectl docs"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "cat docs/kubectl"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "/usr/local/bin/kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "FOO=bar kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "sudo kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "env FOO=bar kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "timeout 5 kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "xargs -I{} kubectl get pod {}"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" 'bash -c "kubectl get pods"'
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "nohup kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "command kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "exec kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "time kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "nice kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "find . -exec kubectl get pod {} ;"
+MORPH_AGENT_AWS_PROFILES=$P  b allow "" "ls deploy/aws --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P  b ask   "" "timeout 5 aws s3 ls --profile admin"
+
+# A wrapper's program is judged, not every word it receives
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "xargs grep -l helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "find . -name '*.yaml' -exec grep -l kubectl {} +"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "timeout 10 grep -r kubectl ."
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "nice rg helm charts"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "xargs -I{} ls charts/helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "bash scripts/check.sh kubectl"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "sudo -u root grep kubectl x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "xargs -n 1 echo helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "nice -n 5 grep helm x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "env FOO=bar grep helm x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "watch -n 5 grep helm x"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "ssh host ls helm"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "sudo -u root kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "timeout 10 kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "nice -n 5 kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "sh -c 'cd x && kubectl get pods'"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "bash -lc 'kubectl get pods'"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "xargs -I{} kubectl get pod {}"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "xargs -n 1 kubectl get pod"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "find . -name '*.yaml' -exec kubectl get -f {} ;"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "watch kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "watch -n 5 kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "sudo env FOO=bar timeout 5 kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "ssh host kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "aws-vault exec team-ro -- kubectl get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "mise exec -- helm list"
+MORPH_AGENT_AWS_PROFILES=$P  b ask   "" "xargs aws s3 ls --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P  b ask   "" "xargs -I{} aws s3 ls {} --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P  b allow "" "xargs grep -l aws --profile admin"
+MORPH_AGENT_AWS_PROFILES=$P  b allow "" "bash scripts/check.sh aws --profile admin"
+
+# helm template is offline only without --validate
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm template ./chart --validate"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm template rel ./chart --validate --values x.yaml"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm --kube-context agent-ro template ./chart --validate"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm template ./chart --values x.yaml"
+
+# Offline subcommands need no context flag
+for cmd in "helm template ./chart" "helm lint ./chart" "helm package ./chart" "helm show values ./chart" \
+           "helm dependency update ./chart" "helm create x" "helm version" "helm env" "helm repo list" \
+           "helm search repo nginx" "helm plugin list" "helm completion bash" \
+           "kubectl version --client" "kubectl kustomize ./dir" "kubectl completion bash" \
+           "kubectl config view" "kubectl -n x config get-contexts"; do
+  MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "$cmd"
+done
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm list"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm get values rel"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm search hub nginx"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl version"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm template ./chart --kube-context admin"
+# an offline subcommand still passes through the flag rules
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "helm template ./chart --kube-token x"
+
+# kubectl config: `config` must be the first non-flag word after kubectl
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl get secrets config"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl get pods -n config"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl get secrets config --context agent-ro"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context agent-ro get pods -n config"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context agent-ro config view"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl -n x config view"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl -n x --context agent-ro config set x y"
+
+# -s is kubectl's --server only; helm -s is --show-only
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro -s https://example.com get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro -shttps://example.com get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro --as admin get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro --as=admin get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro --as-group g get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro --as-group=g get pods"
+MORPH_AGENT_KUBECONFIGS=$K   b ask   "" "kubectl --kubeconfig $K --as admin get pods"
+MORPH_AGENT_KUBECONFIGS=$K   b ask   "" "kubectl --kubeconfig $K -s https://example.com get pods"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm template ./chart -s templates/x.yaml"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm --kube-context agent-ro template ./chart -s templates/x.yaml"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "helm --kube-context agent-ro template ./chart -stemplates/x.yaml"
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --context agent-ro get pods --as-x"
+
+# Helm environment
+for hv in HELM_KUBETOKEN HELM_KUBEAPISERVER HELM_KUBEASUSER HELM_KUBEASGROUPS HELM_KUBECAFILE; do
+  MORPH_AGENT_KUBE_CONTEXTS=$C b ask "" "$hv=x helm --kube-context agent-ro list"
+  MORPH_AGENT_KUBECONFIGS=$K   b ask "" "$hv=x helm --kubeconfig $K list"
+  MORPH_AGENT_KUBECONFIGS=$K   b ask "" "export $hv=x"
+  MORPH_AGENT_AWS_PROFILES=$P  b allow "" "$hv=x helm list"
+done
+MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "HELM_KUBECONTEXT=agent-ro helm list"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "HELM_KUBECONTEXT=admin helm list"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "export HELM_KUBECONTEXT=admin"
+MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "env HELM_KUBECONTEXT=admin helm list"
+MORPH_AGENT_KUBECONFIGS=$K   b allow "" "HELM_KUBECONTEXT=admin helm --kubeconfig $K list"
+
+# Both Kubernetes lists: a call must pass both
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "kubectl --kubeconfig $K --context agent-ro get pods"
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --kubeconfig /home/admin/kc --context agent-ro get pods"
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --kubeconfig $K --context admin get pods"
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --kubeconfig $K get pods"
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "kubectl --context agent-ro get pods; KUBECONFIG=/home/admin/kc kubectl --context agent-ro get pods"
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "KUBECONFIG=$K kubectl --context agent-ro get pods"
+MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "KUBECONFIG=$K:/home/admin/kc kubectl --context agent-ro get pods"
+# all three lists at once
+MORPH_AGENT_AWS_PROFILES=$P MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b allow "" "aws s3 ls --profile team-ro"
+MORPH_AGENT_AWS_PROFILES=$P MORPH_AGENT_KUBECONFIGS=$K MORPH_AGENT_KUBE_CONTEXTS=$C b ask   "" "aws s3 ls --profile admin"
+
+# The reason names no value: a pasted key must not travel into the prompt.
+CRED_OUT="$(input Bash command "AWS_SECRET_ACCESS_KEY=sekret-example-value aws s3 ls" "" \
+  | MORPH_AGENT_AWS_PROFILES=$P bash "$BASH_GUARD" 2>/dev/null)"
+if [[ "$CRED_OUT" == *sekret-example-value* ]]; then
+  FAIL=$((FAIL+1)); echo "FAIL  credential guard echoed a secret into its reason"
+else PASS=$((PASS+1)); fi
 
 # --- Bash: bad input fails closed --------------------------------------------
 check deny "$(printf 'not json' | verdict "$BASH_GUARD")" "bash invalid JSON"
