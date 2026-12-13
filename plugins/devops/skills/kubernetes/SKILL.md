@@ -17,6 +17,10 @@ The repository's own `AGENTS.md` outranks everything here. Read it first.
 
 Safe without asking: `kubectl get`, `describe`, `logs`, `events`, `top`, `auth can-i`, `kubectl diff --server-side`, any verb with `--dry-run=client|server`, and Argo CD reads (`argocd app get|list|diff|history|manifests`).
 
+## Credentials
+
+Use the session's own kubeconfig and context. Never pass another `--kubeconfig`, `--context` or `--kube-context`, set `KUBECONFIG`, or run `kubectl config use-context`. If the session's identity cannot read something, tell the user.
+
 ## Live mutation belongs to the user
 
 `kubectl apply|delete|patch|scale|replace|edit|drain|cordon|uncordon|create|annotate|label|taint|expose|autoscale|run|exec|debug|attach|cp|set` and `rollout restart|undo|pause|resume` change a cluster, and so do `argocd app sync|delete|rollback|patch|set|create|terminate-op`. Without a dry-run flag, never run them. Hand the user the exact command with context and namespace.
