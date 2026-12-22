@@ -315,7 +315,17 @@ if [ ! -x "$HEADROOM_PY" ] || ! "$HEADROOM_PY" -c 'import mcp' >/dev/null 2>&1; 
   log "headroom MCP extras missing or unverifiable — run: uv tool install --force 'headroom-ai[$HEADROOM_EXTRAS]==$HEADROOM_VERSION'"
 fi
 if pin_tool graphifyy "$GRAPHIFY_VERSION" "$GRAPHIFY_EXTRAS"; then graphify install --platform claude; fi
-log "start sessions with: headroom wrap claude    verify with: headroom doctor"
+# The launcher is a symlink into this clone, like the guards. An unrelated
+# `morph` already on that path is left alone.
+BIN_DIR="$HOME/.local/bin"
+mkdir -p "$BIN_DIR"
+if [ -e "$BIN_DIR/morph" ] && [ ! -L "$BIN_DIR/morph" ]; then
+  log "$BIN_DIR/morph exists and is not ours — start sessions with: headroom wrap claude --project-settings"
+else
+  ln -sfn "$CONF_DIR/bin/morph" "$BIN_DIR/morph"
+  log "start sessions with: morph    verify with: headroom doctor"
+  case ":$PATH:" in *":$BIN_DIR:"*) ;; *) log "$BIN_DIR is not on PATH — add it to your shell profile" ;; esac
+fi
 
 step "Done"
 log "restart Claude Code to pick up hooks and env changes"

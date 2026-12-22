@@ -18,7 +18,7 @@ jobs:
       # deliberately single-quoted test commands do not.
       - name: shellcheck
         run: |
-          git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
+          git ls-files -z '*.sh' claude/bin | xargs -0 shellcheck --severity=warning
 
       - name: guard tests
         run: bash claude/tests/guards.sh

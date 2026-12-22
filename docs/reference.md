@@ -209,9 +209,10 @@ releases, because anyone who can publish to it can mark a write-capable server
 read-only, and auto-update spreads that change. Trusting a marketplace is
 pointless without pinning its updates (see the versioning task).
 
-Traffic reaches the Headroom proxy only in sessions started with
-`headroom wrap claude`; a bare `claude` goes straight to the API. `wrap` writes
-its routing to the repository's untracked `.claude/settings.local.json` and
+Traffic reaches the Headroom proxy only in sessions started with `morph`,
+which runs `headroom wrap claude --project-settings`; a bare `claude` goes
+straight to the API. `wrap` writes its routing to the repository's untracked
+`.claude/settings.local.json`, where background agents read it too, and
 removes it when the session ends, leaving only a selfheal hook that clears a
 dead proxy's address after a crash. Do not run `headroom init` in either form:
 `--global` writes the routing into `~/.claude/settings.json`, where the next
