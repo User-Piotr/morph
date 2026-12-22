@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# claude/bin/morph
+#
+# Starts a Claude Code session. Installed by install.sh as ~/.local/bin/morph,
+# a symlink into this clone. With Headroom installed, the session runs through
+# its proxy; --project-settings writes the proxy address to the project's
+# .claude/settings.local.json for the session's length, so background agents
+# reach the proxy too. Without Headroom, it runs plain `claude`.
+#
+# Arguments go to claude unchanged: `morph --resume`, `morph -p "..."`.
+if command -v headroom >/dev/null 2>&1; then
+  exec headroom wrap claude --project-settings "$@"
+fi
+exec claude "$@"

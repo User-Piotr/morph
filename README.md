@@ -14,7 +14,8 @@ cp .env.example .env      # optional: CONTEXT7_API_KEY
 ./install.sh
 ```
 
-Restart Claude Code. Sessions start as **Morph**, the core agent.
+Start a session with `morph` (it runs `claude` through Headroom when that is
+installed). Sessions start as **Morph**, the core agent.
 
 Domain knowledge comes from plugins. `devops` (Terraform, Helm, Kubernetes,
 AWS) is on; switch domains on or off in `/plugin`. A domain applies in every
