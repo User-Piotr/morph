@@ -502,8 +502,8 @@ GitOps repository, it can change a cluster despite its read-only role.
 ## Requirements
 
 `bash`, `jq`, `git`, `uv`, `node` and the `claude` CLI. On Linux and WSL2 the
-sandbox also needs `bubblewrap` and `socat`; without them Claude Code warns once
-and runs commands unsandboxed. macOS needs neither.
+sandbox also needs `bubblewrap` and `socat`; without them Claude Code does not
+start (`sandbox.failIfUnavailable`). macOS needs neither.
 
 When the sandbox blocks a command, Claude may ask to run it outside. The
 template's `Bash(dangerouslyDisableSandbox:true)` ask rule makes that a prompt
