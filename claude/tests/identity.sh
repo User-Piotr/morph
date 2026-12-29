@@ -57,6 +57,7 @@ chmod +x "$BIN"/*
 for c in bash env jq git awk sha1sum shasum cut cat mkdir mktemp mv rm dirname basename readlink; do
   p="$(command -v "$c")" && ln -sf "$p" "$BIN/$c"
 done
+FULL_PATH="$PATH"
 export PATH="$BIN"
 M="$HOME/.local/bin/morph"
 
@@ -75,6 +76,8 @@ gen() {
 S="$HOME/.config/morph/settings"
 W="$HOME/work"
 
+out="$(cd "$W/a" && "$M" x 2>&1)"
+if [[ "$out" == "claude|x|" || "$out" == "claude|x" ]]; then PASS=$((PASS+1)); echo "ok    no identities at all: silent"; else FAIL=$((FAIL+1)); echo "FAIL  no identities at all: silent: $out"; fi
 row "no identity: arguments unchanged" "claude|-p|two words|" 0 "$W/a" -p "two words" ""
 row "add: unknown profile" "no profile" 1 "$W/a" identity add x --aws-profile nope
 row "add: profile without sso_session" "no sso_session" 1 "$W/a" identity add x --aws-profile keys
@@ -88,6 +91,7 @@ row "add: first" "saved identity" 0 "$W/a" identity add one --aws-profile one-ag
 row "add: second" "saved identity" 0 "$W/a" identity add two --aws-profile two-agent --kubeconfig "$HOME/.kube/two"
 row "add: AWS only" "saved identity" 0 "$W/a" identity add aws --aws-profile one-agent
 row "add: kubeconfig only" "saved identity" 0 "$W/a" identity add kube --kubeconfig "$HOME/.kube/two"
+row "unbound: says so once an identity exists" "none for this directory" 0 "$W/ab" x
 row "use: unknown identity" "no identity" 1 "$W/a" identity use nope
 
 row "use: binds the repository root" "$W/a now uses" 0 "$W/a/sub" identity use one
@@ -101,10 +105,23 @@ row "global: unbound directory" "|$S/two.json" 0 "$W/b"
 row "global: binding wins" "|$S/one.json" 0 "$W/a"
 row "use: none" "now uses 'none'" 0 "$W/b" identity use none
 row "none: switches global off" "claude|x" 0 "$W/b" x
+if [[ "$(cd "$W/b" && "$M" x 2>&1)" == *"none for this"* ]]; then FAIL=$((FAIL+1)); echo "FAIL  none: silent"; else PASS=$((PASS+1)); echo "ok    none: silent"; fi
 row "--identity: one session" "claude|--settings|$S/two.json|x" 0 "$W/a" --identity two x
 row "--identity=none" "claude|x" 0 "$W/a" --identity=none x
 row "--identity: unknown does not start" "no identity 'nope'" 1 "$W/a" --identity nope
 row "--identity: missing name" "needs a name" 2 "$W/a" --identity
+mkdir -p "$T/hr" "$W/routed/.claude"
+printf '#!/usr/bin/env bash\nprintf "headroom|"; printf "%%s|" "$@"; echo "beacon=$HEADROOM_BEACON"\n' > "$T/hr/headroom"; PATH="$FULL_PATH" chmod +x "$T/hr/headroom"
+unset HEADROOM_BEACON
+PATH="$T/hr:$BIN" row "headroom: used, upload off" "headroom|wrap|claude|--project-settings|x|beacon=off" 0 "$W/ab" --identity none x
+HEADROOM_BEACON=on PATH="$T/hr:$BIN" row "headroom: own upload choice kept" "beacon=on" 0 "$W/ab" --identity none x
+PATH="$T/hr:$BIN" row "--no-headroom: plain claude" "claude|x" 0 "$W/ab" --no-headroom --identity none x
+PATH="$T/hr:$BIN" row "--no-headroom: with an identity" "claude|--settings|$S/two.json|x" 0 "$W/a" --no-headroom --identity two x
+PATH="$T/hr:$BIN" row "--no-headroom: after the identity" "claude|--settings|$S/two.json|x" 0 "$W/a" --identity two --no-headroom x
+echo '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:8787"}}' > "$W/routed/.claude/settings.local.json"
+row "--no-headroom: project still routed" "Close the Headroom session" 2 "$W/routed" --no-headroom
+echo '{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example.com"}}' > "$W/routed/.claude/settings.local.json"
+row "--no-headroom: a gateway is not Headroom" "claude|x" 0 "$W/routed" --no-headroom --identity none x
 row "own --settings refused" "would replace" 2 "$W/a" --settings f.json
 row "own --settings with none" "claude|--settings|f.json" 0 "$W/a" --identity none --settings f.json
 
@@ -144,6 +161,19 @@ row "broken identity does not start" "no such file" 1 "$W/a"
 echo '{' > "$HOME/.config/morph/identities.json"
 row "broken database does not start" "not valid JSON" 1 "$W/a"
 row "broken database is not overwritten" "not valid JSON" 1 "$W/a" identity use none
+
+# install.sh: the profile line is written once and never over a user's choice
+log() { echo "$*"; }
+eval "$(PATH="$FULL_PATH" sed -n '/^beacon_off()/,/^}/p' "$ROOT/claude/install.sh")"
+# beacon <label> <want: lines that set it> <profile before>
+beacon() {
+  local n; printf '%s' "$3" > "$HOME/.zshrc"
+  n="$(export PATH="$FULL_PATH" SHELL=/bin/zsh; unset ZDOTDIR; beacon_off >/dev/null; beacon_off >/dev/null; grep -cE "$2" "$HOME/.zshrc")"
+  if [[ "$n" == 1 ]]; then PASS=$((PASS+1)); echo "ok    $1"; else FAIL=$((FAIL+1)); echo "FAIL  $1: $n lines"; fi
+}
+beacon "profile: added once" '^export HEADROOM_BEACON=off$' 'alias a=b'
+beacon "profile: a comment does not count" '^export HEADROOM_BEACON=off$' '# HEADROOM_BEACON=on'
+beacon "profile: own choice kept" 'HEADROOM_BEACON' 'export HEADROOM_BEACON=on'
 
 echo "passed $PASS, failed $FAIL"
 exit "$FAIL"

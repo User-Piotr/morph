@@ -209,6 +209,15 @@ releases, because anyone who can publish to it can mark a write-capable server
 read-only, and auto-update spreads that change. Trusting a marketplace is
 pointless without pinning its updates (see the versioning task).
 
+`morph --no-headroom` starts plain `claude`. It refuses while the project's
+`.claude/settings.local.json` still names a local proxy, because the session
+would go through it anyway; do not mix both kinds of session in one repository.
+
+Headroom uploads usage statistics by default. `morph` sets
+`HEADROOM_BEACON=off`, and `install.sh` adds the same line to your zsh or bash
+profile for `headroom` started by hand. To allow the upload, set the variable to
+`on` there. `headroom telemetry` shows the current state.
+
 Traffic reaches the Headroom proxy only in sessions started with `morph`,
 which runs `headroom wrap claude --project-settings`; a bare `claude` goes
 straight to the API. `wrap` writes its routing to the repository's untracked
@@ -435,6 +444,8 @@ morph identity check        # signs in and lacks cluster-wide write access?
   user or one with only read-only roles. The session can read that token, and
   the token fetches every role its user has. `add` refuses a session that
   another configured profile uses with a different role.
+- **No identity.** Once you have any identity, `morph` prints one line when it
+  starts in a directory that has none. `use none` silences it.
 - **Failure.** If the identity cannot be loaded, `morph` does not start.
 - **Background sessions** keep the settings they started with. After binding a
   directory, run `claude stop <id>` and resume the session with `morph`.
