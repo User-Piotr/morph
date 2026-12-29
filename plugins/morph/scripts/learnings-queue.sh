@@ -23,7 +23,7 @@
 # of the next session in that repository.
 #
 # What qualifies and how it is worded lives in skills/learnings/SKILL.md, which the
-# interactive session reads at its own Step 6. The child is pointed at that
+# interactive session reads at its own closing step. The child is pointed at that
 # same file rather than carrying a second copy of the policy: one file to
 # edit when the rules change, and a proposal written here is interchangeable
 # with one written in session.
