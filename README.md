@@ -23,6 +23,24 @@ repository, to Morph or any other agent. A switch is personal: the next
 `./install.sh` keeps it in `~/.claude/settings.personal.json`, outside this
 repository. To change the default for everyone, edit `claude/settings.json`.
 
+## Give a project its own credentials
+
+By default the agent works with the credentials it can find on your machine. An
+identity gives it a read-only AWS profile and kubeconfig instead, and hides
+yours from the commands it runs:
+
+```bash
+morph identity add acme --aws-profile acme-agent --kubeconfig ~/.kube/acme-agent
+cd ~/Repositories/acme && morph identity use acme
+morph identity check      # signs in and lacks cluster-wide write access?
+morph                     # sessions here now run as acme
+```
+
+A binding covers the repository or directory and everything under it, and the
+nearest one wins. The agent needs its own AWS SSO session; see
+[docs/reference.md#agent-identities](docs/reference.md#agent-identities) for the
+role, the cluster access and the limits.
+
 ## What you get
 
 ![How it fits together](images/architecture.svg)
@@ -31,6 +49,7 @@ repository. To change the default for everyone, edit `claude/settings.json`.
 |---|---|
 | **morph** (plugin, always on) | `morph:morph` plans, asks for approval, delegates, reviews. `implementer` writes the code, `investigator` reads and diagnoses, `reviewer` grades the diff. Skills for branches, commits and PRs, and for keeping `AGENTS.md` learnings. |
 | **devops** (plugin, opt-in) | Terraform, Helm, Kubernetes, AWS and pipeline skills, the AWS docs server, and a short brief that tells every agent when to load them. |
+| **morph identity** (command) | Read-only AWS and Kubernetes credentials for the agent, chosen per project. |
 | **claude/** (policy) | Sandbox, permissions, and guards that make every live change (`terraform apply`, `kubectl apply`, `git push`, …) ask first — and refuse it outright to subagents. |
 
 ## How a task goes
