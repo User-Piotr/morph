@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Adversarial reviewer. Grades an implemented diff against the plan artifact that specified it, for a change touching shared code such as a base template, module, library or pipeline template. Invoked by morph after validation, never selected on its own.
-tools: Read, Glob, Grep, Bash
+tools: Read, Glob, Grep, Bash, Skill
 model: opus
 ---
 
