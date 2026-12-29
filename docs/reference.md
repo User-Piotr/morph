@@ -108,9 +108,8 @@ To follow development instead, add the marketplace at `main`:
 `MORPH_MARKETPLACE=User-Piotr/morph#main ./install.sh`.
 
 Every external version is pinned in `versions.env` at the repository root:
-`headroom-ai`, `graphifyy`, the context7 and AWS documentation servers, and
-caveman's marketplace `ref`. `install.sh` reads it directly; the plugin
-manifests and `claude/settings.json` are JSON and keep a copy, which
+`headroom-ai`, `graphifyy`, and the context7 and AWS documentation servers.
+`install.sh` reads it directly; the plugin manifests are JSON and keep a copy, which
 `claude/tests/versions.sh` compares in CI. To bump one, change `versions.env`,
 run the check, and fix every copy it names. Tool pins include their extras
 (`HEADROOM_EXTRAS`), also in `versions.env`.
@@ -179,7 +178,8 @@ All three are read-only and on the MCP guard's read-only list:
   references. Present only while `devops` is on.
 - **headroom** (`headroom wrap claude`) — `headroom_compress`,
   `headroom_retrieve` and `headroom_stats`, which pair with the Headroom proxy.
-  `wrap` registers it on every run, and serena with it.
+  `wrap` registers it on every run, and serena with it. Present only with
+  Headroom, which is optional: `MORPH_WITH_HEADROOM=1 ./install.sh`.
 
 A plugin's tools are named `mcp__plugin_<plugin>_<server>__<tool>`.
 
@@ -237,11 +237,8 @@ its description in context on every turn:
   Set a name to `"on"` to bring it back.
 
 `skillOverrides` does not reach a plugin: its skills show as "locked by plugin"
-and stay on, and so do its agents. The caveman plugin therefore loads all its
-skills and its three `cavecrew-*` agents. Whether it stays is an all-or-nothing
-decision about the plugin. Sessions start in its `lite` mode
-(`CAVEMAN_DEFAULT_MODE` in `env`; the plugin's own default is `full`), and
-`/caveman <level>` switches for the current session.
+and stay on, and so do its agents. Whether a plugin stays is therefore an
+all-or-nothing decision; keep personal ones in your overlay.
 
 ### Grilling
 
@@ -259,7 +256,7 @@ switched on: with both, two skills answer the same request.
 
 ## Knowledge graph
 
-`install.sh` installs graphify, and `graphify install --platform claude` adds
+`MORPH_WITH_GRAPHIFY=1 ./install.sh` installs graphify, and `graphify install --platform claude` adds
 its skill and writes a block into `CLAUDE.md` — through the symlink, so that
 block is part of this repository.
 
@@ -358,8 +355,11 @@ and `Edit(...)` path rules take effect; `Write(...)` is accepted and ignored.
 
 ## Learnings loop
 
-The plugin's `SessionEnd` hook starts it. When a session ends, a headless child reads the transcript and appends a dated
-proposal to `.claude/claude-md-review.md` in that repository. The next session
+Morph proposes learnings when it closes a task: a dated entry in
+`.claude/claude-md-review.md` in that repository. To have every session checked
+as well, set `MORPH_LEARNINGS_AUTO=1` in `env` of your `settings.personal.json`.
+When a session ends, a headless Sonnet then reads the transcript and writes the
+proposal. The next session
 there raises what is still unapplied. Nothing reaches `AGENTS.md` until you move
 it; mark the entry `— APPLIED` when you do. The review file stays local.
 

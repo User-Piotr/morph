@@ -31,8 +31,7 @@ them yourself.
    git fetch --tags && git switch --detach vX.Y.Z
    ```
 5. Run `./install.sh`. It runs `claude plugin update` for both plugins itself.
-   Check that both versions in `installed_plugins.json` equal `X.Y.Z` and that
-   `/mcp` shows headroom connected:
+   Check that both versions in `installed_plugins.json` equal `X.Y.Z`:
 
    ```bash
    jq -r '.plugins | to_entries[] | select(.key | endswith("@morph")) | "\(.key) \(.value[0].version)"' \

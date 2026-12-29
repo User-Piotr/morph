@@ -54,22 +54,6 @@ for l in "$CLAUDE_HOME"/agents/* "$CLAUDE_HOME"/skills/* "$CLAUDE_HOME"/docs/* "
   esac
 done
 
-step "Statusline"
-# Copied from the installed caveman plugin rather than vendored, so it cannot
-# go stale. The plugin's own installer uses this same destination.
-src=$(find "$CLAUDE_HOME/plugins/cache/caveman" -name caveman-statusline.sh -print -quit 2>/dev/null || true)
-if [ -n "$src" ]; then
-  # cp, not `install -D`: -D is GNU-only, and BSD install on macOS fails with
-  # "No such file or directory" on its own temp file when the target directory
-  # does not exist yet.
-  mkdir -p "$CLAUDE_HOME/hooks"
-  cp "$src" "$CLAUDE_HOME/hooks/caveman-statusline.sh"
-  chmod 755 "$CLAUDE_HOME/hooks/caveman-statusline.sh"
-  log "from $src"
-else
-  log "caveman plugin not cloned yet — rerun after Claude Code restarts"
-fi
-
 step "Plugins"
 CORE="morph@morph"
 DOMAIN="devops@morph"
@@ -265,7 +249,7 @@ else
   fi
 fi
 
-step "Headroom and skills"
+step "Optional tools"
 # Routing goes through `headroom wrap claude`, run per session: it writes
 # ANTHROPIC_BASE_URL and its selfheal hook to <repo>/.claude/settings.local.json,
 # which is project-local and untracked. When the session ends it removes the
@@ -307,23 +291,40 @@ pin_tool() {
   fi
   uv tool install --force "$spec"
 }
+# Both tools are installed only on request, and one that is already here is kept
+# at the pin:
+#   MORPH_WITH_HEADROOM=1 MORPH_WITH_GRAPHIFY=1 ./install.sh
+# Usage: wanted <flag value> <tool>
+wanted() { [ "$1" = 1 ] || uv tool list 2>/dev/null | awk -v n="$2" '$1 == n { found = 1 } END { exit !found }'; }
+if wanted "${MORPH_WITH_HEADROOM:-}" headroom-ai; then
+  pin_tool headroom-ai "$HEADROOM_VERSION" "$HEADROOM_EXTRAS" mcp || true
+  HEADROOM_PY="$(uv tool dir 2>/dev/null)/headroom-ai/bin/python"
+  if [ ! -x "$HEADROOM_PY" ] || ! "$HEADROOM_PY" -c 'import mcp' >/dev/null 2>&1; then
+    log "headroom MCP extras missing or unverifiable — run: uv tool install --force 'headroom-ai[$HEADROOM_EXTRAS]==$HEADROOM_VERSION'"
+  fi
+  log "headroom $HEADROOM_VERSION    verify with: headroom doctor"
+else
+  log "headroom not installed (optional): MORPH_WITH_HEADROOM=1 ./install.sh"
+fi
 # pin_tool returns 1 when the pin is already healthy, so graphify's skill
 # is registered only after a fresh install or a version change.
-pin_tool headroom-ai "$HEADROOM_VERSION" "$HEADROOM_EXTRAS" mcp || true
-HEADROOM_PY="$(uv tool dir 2>/dev/null)/headroom-ai/bin/python"
-if [ ! -x "$HEADROOM_PY" ] || ! "$HEADROOM_PY" -c 'import mcp' >/dev/null 2>&1; then
-  log "headroom MCP extras missing or unverifiable — run: uv tool install --force 'headroom-ai[$HEADROOM_EXTRAS]==$HEADROOM_VERSION'"
+if wanted "${MORPH_WITH_GRAPHIFY:-}" graphifyy; then
+  if pin_tool graphifyy "$GRAPHIFY_VERSION" "$GRAPHIFY_EXTRAS"; then graphify install --platform claude; fi
+  log "graphify $GRAPHIFY_VERSION"
+else
+  log "graphify not installed (optional): MORPH_WITH_GRAPHIFY=1 ./install.sh"
 fi
-if pin_tool graphifyy "$GRAPHIFY_VERSION" "$GRAPHIFY_EXTRAS"; then graphify install --platform claude; fi
+
+step "Launcher"
 # The launcher is a symlink into this clone, like the guards. An unrelated
 # `morph` already on that path is left alone.
 BIN_DIR="$HOME/.local/bin"
 mkdir -p "$BIN_DIR"
 if [ -e "$BIN_DIR/morph" ] && [ ! -L "$BIN_DIR/morph" ]; then
-  log "$BIN_DIR/morph exists and is not ours — start sessions with: headroom wrap claude --project-settings"
+  log "$BIN_DIR/morph exists and is not ours — start sessions with: bash $CONF_DIR/bin/morph"
 else
   ln -sfn "$CONF_DIR/bin/morph" "$BIN_DIR/morph"
-  log "start sessions with: morph    verify with: headroom doctor"
+  log "start sessions with: morph"
   log "give agents their own AWS and Kubernetes access: morph identity help"
   case ":$PATH:" in *":$BIN_DIR:"*) ;; *) log "$BIN_DIR is not on PATH — add it to your shell profile" ;; esac
 fi

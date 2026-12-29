@@ -14,6 +14,10 @@ cp .env.example .env      # optional: CONTEXT7_API_KEY
 ./install.sh
 ```
 
+Two tools are optional: [Headroom](https://pypi.org/project/headroom-ai) compresses context, and
+[graphify](docs/graphify.md) maps dependencies across repositories. Add them with
+`MORPH_WITH_HEADROOM=1 MORPH_WITH_GRAPHIFY=1 ./install.sh`.
+
 Start a session with `morph` (it runs `claude` through Headroom when that is
 installed). Sessions start as **Morph**, the core agent.
 
