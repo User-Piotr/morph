@@ -18,7 +18,7 @@ export CLAUDE_CONFIG_DIR
 trap 'rm -rf "$CLAUDE_CONFIG_DIR"' EXIT
 
 # A value inherited from the caller's shell would colour every row.
-unset MORPH_INTERACTIVE_AGENTS MORPH_READ_ONLY_SERVERS MORPH_TRUSTED_MARKETPLACES
+unset MORPH_INTERACTIVE_AGENTS MORPH_READ_ONLY_SERVERS
 
 FAIL=0
 PASS=0
@@ -159,7 +159,7 @@ b ask ""  "kubectl get pod apply"                        # a pod named like a ve
 b ask ""  "helm plugin install https://example.com/p"    # "install" read as a release verb
 
 # --- Bash: who is asking -----------------------------------------------------
-b ask  "top:devops"                 "git push origin main"
+b ask  "top:morph:morph"                 "git push origin main"
 # Fail-closed until the log proves agent_id alone tells a subagent apart:
 # a top-level session under an agent name nobody listed is treated as headless.
 b deny "top:some-other-agent"       "git push origin main"
@@ -167,11 +167,10 @@ b deny "sub:devops-implementer"      $'cd infra\nterraform apply -auto-approve'
 b deny "sub:forked-implementer"       "kubectl apply -f x.yaml"
 b deny "sub:general-purpose"         "gh pr create --title x"
 # The plugin's agent names: the main session asks, everything else is headless.
-b ask  "top:morph:morph"                   "git push origin main"
+b deny "top:devops-core:devops"          "git push origin main"
 b deny "sub:morph:investigator"            "kubectl apply -f x.yaml"
 b deny "top:morph:anything-else"           "git push origin main"
 # The old plugin's names are look-alikes now and fail closed.
-b ask  "top:devops-core:devops"            "git push origin main"
 
 # MORPH_INTERACTIVE_AGENTS adds exact names to the interactive list. Each row
 # sets it as a prefix assignment, which lasts for that one call and cannot leak.
@@ -230,81 +229,22 @@ m deny  "sub:devops-implementer" mcp__ado__repo_pull_request_write
 m deny  "sub:devops-implementer" mcp__serena__execute_shell_command
 m allow "sub:devops-implementer" mcp__serena__replace_content
 # morph's own MCP server is trusted by exact name; no other plugin's server, and
-# no extension of the name, gets the same pass. (devops is trusted through its
-# declaration; see (j). search_documentation passes here as a read anyway.)
+# no extension of the name, gets the same pass. generate_deeplink has no read
+# marker, so it passes only through the list.
 m allow "sub:morph:investigator" mcp__plugin_morph_context7__query-docs
 m allow "sub:morph:investigator" mcp__plugin_devops_aws-documentation__search_documentation
+m allow "sub:morph:investigator" mcp__plugin_devops_aws-documentation__generate_deeplink
+m ask   ""                       mcp__plugin_devops_other__generate_deeplink
 m ask   ""                       mcp__plugin_other_context7__create_page
 m ask   ""                       mcp__plugin_morph_context7_extra__create_page
 m deny  "sub:morph:investigator" mcp__plugin_other_context7__create_page
-# The devops-core servers stay trusted until every machine has migrated to morph.
-m allow ""                       mcp__plugin_devops-core_context7__create_page
 m ask   "top:morph:morph"        mcp__ado__repo_pull_request_write
 m deny  "top:morph:anything-else" mcp__ado__repo_pull_request_write
 
-# --- MCP: servers a plugin declares read-only ----------------------------------
-# Fixtures live under the per-run CLAUDE_CONFIG_DIR. decl DIR SERVER... writes a
-# plugin's declaration file; installed JSON writes installed_plugins.json.
-PLUGINS="$CLAUDE_CONFIG_DIR/plugins"
-mkdir -p "$PLUGINS"
-decl() { local d="$PLUGINS/$1"; shift; mkdir -p "$d/.claude-plugin"
-  jq -cn '{servers: $ARGS.positional}' --args "$@" >"$d/.claude-plugin/read-only-servers.json"; }
-installed() { printf '%s\n' "$1" >"$PLUGINS/installed_plugins.json"; }
-ent() { printf '[{"scope":"user","installPath":"%s/%s","version":"1"}]' "$PLUGINS" "$1"; }
+# --- MCP: servers the user names in MORPH_READ_ONLY_SERVERS --------------------
 DL=mcp__plugin_grafana_grafana__generate_deeplink   # no read marker in the name
-decl grafana grafana; decl grafana-other grafana; decl undeclared other
-decl a b_c; decl a_b c
-
-installed "{\"version\":2,\"plugins\":{\"grafana@team\":$(ent grafana)}}"
-MORPH_TRUSTED_MARKETPLACES=team m allow ""        $DL
-MORPH_TRUSTED_MARKETPLACES=team m allow "sub:x"   $DL
 m ask  ""      $DL
 m deny "sub:x" $DL
-MORPH_TRUSTED_MARKETPLACES="other" m ask ""       $DL
-MORPH_TRUSTED_MARKETPLACES="team other" m allow "" $DL
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         mcp__plugin_grafana_grafana__run_shell
-MORPH_TRUSTED_MARKETPLACES=team m deny "sub:x"    mcp__plugin_grafana_grafana__run_shell
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         mcp__plugin_grafana_grafana2__generate_deeplink
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         mcp__plugin_grafana_other__generate_deeplink
-# a write-shaped name on a declared server is trusted wholesale, like any allowlisted server
-MORPH_TRUSTED_MARKETPLACES=team m allow ""        mcp__plugin_grafana_grafana__delete_dashboard
-
-# (c) the same plugin from a second, untrusted marketplace voids trust
-installed "{\"version\":2,\"plugins\":{\"grafana@team\":$(ent grafana),\"grafana@other\":$(ent grafana-other)}}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-MORPH_TRUSTED_MARKETPLACES=team m deny "sub:x"    $DL
-MORPH_TRUSTED_MARKETPLACES="team other" m allow "" $DL
-
-# (d) trusted marketplace, server not declared
-installed "{\"version\":2,\"plugins\":{\"grafana@team\":$(ent undeclared)}}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-
-# (f) unreadable or unexpected installed_plugins.json
-installed "{\"version\":3,\"plugins\":{\"grafana@team\":$(ent grafana)}}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-installed "not json {"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-installed "{\"version\":2,\"plugins\":[]}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-rm -f "$PLUGINS/installed_plugins.json"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-MORPH_TRUSTED_MARKETPLACES=team m deny "sub:x"    $DL
-
-# (h) ambiguous split: a@team declares b_c, a_b@team declares c
-installed "{\"version\":2,\"plugins\":{\"a@team\":$(ent a),\"a_b@team\":$(ent a_b)}}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         mcp__plugin_a_b_c__generate_deeplink
-MORPH_TRUSTED_MARKETPLACES=team m deny "sub:x"    mcp__plugin_a_b_c__generate_deeplink
-
-# (l) two installs, the second without installPath: partial output must not trust
-installed "{\"version\":2,\"plugins\":{\"grafana@team\":[{\"scope\":\"user\",\"installPath\":\"$PLUGINS/grafana\"},{\"scope\":\"project\"}]}}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-MORPH_TRUSTED_MARKETPLACES=team m deny "sub:x"    $DL
-# an install whose declaration file is missing voids trust too
-installed "{\"version\":2,\"plugins\":{\"grafana@team\":[{\"installPath\":\"$PLUGINS/grafana\"},{\"installPath\":\"$PLUGINS/nowhere\"}]}}"
-MORPH_TRUSTED_MARKETPLACES=team m ask  ""         $DL
-
-# (i) servers the user lists directly, marketplace untrusted
-installed "{\"version\":2,\"plugins\":{\"grafana@team\":$(ent undeclared)}}"
 MORPH_READ_ONLY_SERVERS=plugin_grafana_grafana m allow ""      $DL
 MORPH_READ_ONLY_SERVERS=plugin_grafana_grafana m allow "sub:x" $DL
 MORPH_READ_ONLY_SERVERS="x  plugin_grafana_grafana" m allow "" $DL
@@ -312,18 +252,6 @@ MORPH_READ_ONLY_SERVERS=plugin_grafana_graf    m ask  ""       $DL
 MORPH_READ_ONLY_SERVERS="plugin_grafana_*"     m ask  ""       $DL
 MORPH_READ_ONLY_SERVERS=plugin_grafana_grafana m ask  ""       mcp__plugin_grafana_grafana__run_shell
 MORPH_READ_ONLY_SERVERS=plugin_grafana_grafana m deny "sub:x"  mcp__plugin_grafana_grafana__run_shell
-
-# (j) an empty MORPH_TRUSTED_MARKETPLACES trusts none, devops included: its
-#     server is no longer hardcoded, only declared
-installed "{\"version\":2,\"plugins\":{\"devops@morph\":$(ent devops)}}"
-decl devops aws-documentation other
-DD=mcp__plugin_devops_other__generate_deeplink
-m allow "" $DD                                   # default marketplace is morph
-MORPH_TRUSTED_MARKETPLACES="" m ask  ""   $DD
-MORPH_TRUSTED_MARKETPLACES="" m deny "sub:x" $DD
-m allow "sub:x" mcp__plugin_devops_aws-documentation__generate_deeplink   # declared, morph trusted
-MORPH_TRUSTED_MARKETPLACES="" m ask  ""      mcp__plugin_devops_aws-documentation__generate_deeplink
-MORPH_TRUSTED_MARKETPLACES="" m deny "sub:x" mcp__plugin_devops_aws-documentation__generate_deeplink
 
 echo "passed $PASS, failed $FAIL"
 exit "$FAIL"
