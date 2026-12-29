@@ -223,7 +223,8 @@ project that `wrap` does not need.
 (`disallowedTools`) instead of what they may, so they inherit the MCP tools of
 any enabled plugin, a team's included. Writes stay covered: both guards
 hard-deny a subagent's live mutations and write-shaped MCP calls, and
-`investigator` also drops serena, whose editing tools the guard trusts.
+`investigator` also drops `Edit`, `Write` and serena, whose editing tools the
+guard trusts.
 `reviewer` keeps a short allowlist.
 
 ## Skills

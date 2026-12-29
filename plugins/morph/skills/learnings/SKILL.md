@@ -5,7 +5,7 @@ description: How to propose durable learnings for a repository's AGENTS.md. Use 
 
 # Proposing Learnings
 
-Read this when Step 6 of `morph.md` has found something worth recording. It holds what qualifies, where the draft goes, and how to word it. The draft is always a proposal for the user to review — never a direct edit to `AGENTS.md` or `CLAUDE.md`.
+Read this when the closing step of a task has found something worth recording. It holds what qualifies, where the draft goes, and how to word it. The draft is always a proposal for the user to review — never a direct edit to `AGENTS.md` or `CLAUDE.md`.
 
 To merge duplicates, drop stale lines or split a grown section, use `morph:learnings-consolidate` — this skill only appends.
 
