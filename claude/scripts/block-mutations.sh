@@ -212,6 +212,13 @@ S=""
 has()   { local re=" ($1) ";  [[ " $S " =~ $re ]]; }
 first() { local re="^[^ ]+ ($1)( |$)"; [[ "$S" =~ $re ]]; }
 
+# kubectl auth can-i VERB names a verb without running it. One kubectl only, so
+# a second command in the same segment is still judged.
+can_i() {
+  local re='^(.* )?kubectl( -[^ ]+( [^- ][^ ]*)?)* auth can-i( |$)'
+  [[ "$S" =~ $re && "${S#*kubectl}" != *kubectl* ]]
+}
+
 DRY_RE='--dry-run|--dry-run=(client|server|true)|--server-dry-run'
 
 gh_api_writes() {
@@ -246,7 +253,7 @@ judge() {
         verdict "helmfile release change. 'helmfile diff' or 'template' reads without changing anything."
       fi ;;
     kubectl)
-      if ! has "$DRY_RE" \
+      if ! has "$DRY_RE" && ! can_i \
       && { has 'apply|delete|patch|scale|replace|edit|drain|cordon|uncordon|create|annotate|label|taint|expose|autoscale|run|exec|debug|attach|cp|set' \
            || has 'rollout (restart|undo|pause|resume)'; }; then
         verdict "kubectl mutation. Use 'kubectl diff --server-side' or --dry-run=client|server to see the diff."

@@ -172,7 +172,9 @@ done
 # marketplace; and every copy's declaration file listing <server> exactly.
 if [[ "$SERVER" == plugin_* ]]; then
   INSTALLED="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
-  if [[ -r "$INSTALLED" ]] && mapfile -t DECL < <(jq -r --arg seg "$SERVER" --arg tm "$TRUSTED_MARKETPLACES" '
+  DECL=()
+  # A read loop, not mapfile: macOS ships bash 3.2.
+  if [[ -r "$INSTALLED" ]]; then while IFS= read -r line; do DECL+=("$line"); done < <(jq -r --arg seg "$SERVER" --arg tm "$TRUSTED_MARKETPLACES" '
       ($tm | split(" ") | map(select(length > 0))) as $trusted
       | if .version != 2 then empty else
           [ (.plugins // {}) | to_entries[]
@@ -185,7 +187,7 @@ if [[ "$SERVER" == plugin_* ]]; then
               | ($all | map(select(.p == $p))) as $inst
               | if ($inst | all(.m as $m | $trusted | index($m) != null)) then
                   # Built whole before anything is printed: an error here must
-                  # leave no partial output for mapfile, which cannot see jq fail.
+                  # leave no partial output for the loop, which cannot see jq fail.
                   [ $inst[] | .v | if type == "array" and length > 0 then .[] else error("no install") end
                     | .installPath | if type == "string" and length > 0 then . else error("no path") end
                   ] as $paths
@@ -194,7 +196,8 @@ if [[ "$SERVER" == plugin_* ]]; then
                     $paths[]
                 else empty end
             end
-        end' "$INSTALLED" 2>/dev/null) && [[ ${#DECL[@]} -ge 3 ]]; then
+        end' "$INSTALLED" 2>/dev/null); fi
+  if [[ ${#DECL[@]} -ge 3 ]]; then
     DECL_SERVER="${DECL[0]}"
     DECL_FILES=()
     for i in "${DECL[@]:2}"; do DECL_FILES+=("$i/.claude-plugin/read-only-servers.json"); done

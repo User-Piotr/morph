@@ -52,6 +52,7 @@
       "Edit(~/.claude/.settings.generated.json)"
     ],
     "ask": [
+      "Bash(dangerouslyDisableSandbox:true)",
       "Bash(terraform apply *)",
       "Bash(terraform destroy *)",
       "Bash(terraform import *)",
@@ -179,10 +180,6 @@
     "filesystem": {
       "allowWrite": [
         "~/.kube/cache",
-        "~/.aws/cli/cache",
-        "~/.aws/sso/cache",
-        "~/.azure",
-        "~/.terraform.d",
         "~/.cache",
         "~/.local/state"
       ]

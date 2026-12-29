@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# claude/bin/morph-identity
+#
+# Agent identities: which AWS profile and kubeconfig a session gets. Run as
+# `morph identity ...`. Everything lives in ~/.config/morph, outside every
+# repository, so a repository cannot choose its own identity:
+#   identities.json        what you registered, and which directory uses what
+#   settings/<name>.json   generated for `claude --settings` at each start
+set -euo pipefail
+umask 077
+
+DIR="$HOME/.config/morph"
+DB="$DIR/identities.json"
+AWS_CONFIG="$HOME/.aws/config"
+
+die() { printf 'morph identity: %s\n' "$*" >&2; exit 1; }
+note() { printf 'morph identity: %s\n' "$*" >&2; }
+
+usage() {
+  cat <<'USAGE'
+morph identity add NAME [--aws-profile P] [--kubeconfig F]
+morph identity use NAME [DIR]       bind DIR (default: this repository) to NAME
+morph identity use NAME --global    use NAME wherever no directory is bound
+morph identity unuse [DIR|--global]
+morph identity list
+morph identity show [NAME]          print the settings a session gets
+morph identity check [NAME]         test the identity, read-only
+
+NAME `none` binds a directory to no identity, also under a global one.
+USAGE
+}
+
+db() {
+  if [ -f "$DB" ]; then
+    jq -e 'type == "object"' "$DB" >/dev/null 2>&1 || die "$DB is not valid JSON"
+    cat "$DB"
+  else
+    echo '{}'
+  fi
+}
+
+# put FILE: replace FILE atomically with stdin.
+put() {
+  local tmp
+  mkdir -p "$(dirname "$1")"
+  tmp="$(mktemp "$1.XXXXXX")"
+  cat > "$tmp"
+  mv -f "$tmp" "$1"
+}
+
+# save JQ_ARGS...: apply a jq program to the database.
+save() {
+  local out
+  out="$(db | jq "$@")" || die "could not update $DB"
+  printf '%s\n' "$out" | put "$DB"
+}
+
+exists() { db | jq -e --arg n "$1" '.identities[$n] != null' >/dev/null; }
+
+valid_name() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "invalid name '$1': use letters, digits, dot, dash and underscore"
+}
+
+abs_dir() { (cd -- "$1" 2>/dev/null && pwd -P) || die "no such directory: $1"; }
+abs_file() { [ -f "$1" ] || die "no such file: $1"; printf '%s/%s\n' "$(abs_dir "$(dirname -- "$1")")" "$(basename -- "$1")"; }
+here() { git rev-parse --show-toplevel 2>/dev/null || pwd -P; }
+
+sha1() { if command -v sha1sum >/dev/null 2>&1; then sha1sum; else shasum; fi | cut -d' ' -f1; }
+
+# One line per profile in ~/.aws/config: name, sso_session, sso_role_name,
+# separated by \x1f so that empty fields survive `read`.
+aws_profiles() {
+  [ -f "$AWS_CONFIG" ] || return 0
+  awk '
+    function flush() { if (p != "") printf "%s\037%s\037%s\n", p, v["sso_session"], v["sso_role_name"] }
+    /^[ \t]*[#;]/ { next }
+    /^[ \t]*\[/ {
+      flush(); split("", v); p = $0
+      sub(/^[ \t]*\[[ \t]*/, "", p); sub(/[ \t]*\].*$/, "", p)
+      if (p ~ /^profile[ \t]/) sub(/^profile[ \t]+/, "", p)
+      else if (p != "default") p = ""
+      gsub(/"/, "", p); next
+    }
+    /^[^ \t].*=/ {
+      k = $0; sub(/[ \t]*=.*$/, "", k)
+      x = $0; sub(/^[^=]*=[ \t]*/, "", x); sub(/[ \t]+[#;].*$/, "", x); sub(/[ \t\r]+$/, "", x)
+      v[k] = x
+    }
+    END { flush() }' "$AWS_CONFIG"
+}
+
+# profile_fields NAME: sets P_SESSION and P_ROLE.
+profile_fields() {
+  local p s r
+  while IFS=$'\037' read -r p s r; do
+    if [ "$p" = "$1" ]; then P_SESSION="$s"; P_ROLE="$r"; return 0; fi
+  done < <(aws_profiles)
+  return 1
+}
+
+# The agent reads the token of its SSO session, and that token fetches every
+# role its user is assigned. Refuse one that a profile with another role shares.
+check_profile() {
+  local profile="$1" p s r others=""
+  profile_fields "$profile" || die "no profile '$profile' in $AWS_CONFIG"
+  [ -n "$P_SESSION" ] || die "profile '$profile' has no sso_session; an identity needs its own [sso-session]"
+  while IFS=$'\037' read -r p s r; do
+    if [ "$s" = "$P_SESSION" ] && [ "$r" != "$P_ROLE" ]; then others+=" $p($r)"; fi
+  done < <(aws_profiles)
+  [ -n "$others" ] || return 0
+  die "profile '$profile' shares sso_session '$P_SESSION' with:$others.
+  The agent could use that token to take those roles. Give the agent its own [sso-session],
+  signed in as the agent user."
+}
+
+cmd_add() {
+  local name="${1-}" profile="" kube=""
+  [ -n "$name" ] || { usage >&2; exit 2; }
+  shift
+  valid_name "$name"
+  [ "$name" != none ] || die "'none' is reserved"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --aws-profile) profile="${2-}"; [ -n "$profile" ] || die "--aws-profile needs a value"; shift 2 ;;
+      --kubeconfig) kube="${2-}"; [ -n "$kube" ] || die "--kubeconfig needs a value"; shift 2 ;;
+      *) die "unknown option: $1" ;;
+    esac
+  done
+  [ -n "$profile$kube" ] || die "give --aws-profile, --kubeconfig or both"
+  if [ -n "$profile" ]; then check_profile "$profile"; fi
+  if [ -n "$kube" ]; then
+    kube="$(abs_file "$kube")"
+    [ "$kube" != "$HOME/.kube/config" ] || die "$kube is your own; give the agent a separate file"
+    [[ "$kube" != *[[:space:]]* ]] || die "the kubeconfig path must not contain spaces"
+  fi
+  save --arg n "$name" --arg p "$profile" --arg k "$kube" \
+    '.identities[$n] = {aws_profile: $p, kubeconfig: $k}'
+  echo "saved identity '$name'. Bind a project: cd <project> && morph identity use $name"
+}
+
+cmd_use() {
+  local name="${1-}" dir
+  [ -n "$name" ] || { usage >&2; exit 2; }
+  if [ "$name" != none ]; then exists "$name" || die "no identity '$name'; see: morph identity list"; fi
+  if [ "${2-}" = --global ]; then
+    save --arg n "$name" '.default = $n'
+    echo "every directory without its own binding now uses '$name'"
+  else
+    dir="$(abs_dir "${2:-$(here)}")"
+    save --arg n "$name" --arg d "$dir" '.projects[$d] = $n'
+    echo "$dir now uses '$name'. It applies from the next: morph"
+  fi
+}
+
+cmd_unuse() {
+  local dir
+  if [ "${1-}" = --global ]; then
+    save 'del(.default)'
+    echo "removed the global identity"
+  else
+    dir="${1:-$(here)}"
+    # A deleted directory can still be unbound by its absolute path.
+    if [ -d "$dir" ]; then dir="$(abs_dir "$dir")"; fi
+    db | jq -e --arg d "$dir" '.projects[$d] != null' >/dev/null || die "$dir has no binding"
+    save --arg d "$dir" 'del(.projects[$d])'
+    echo "removed the binding of $dir"
+  fi
+}
+
+cmd_list() {
+  db | jq -r '
+    "Identities:",
+    ((.identities // {}) | if . == {} then "  (none)" else to_entries[] |
+      "  \(.key)  aws-profile=\(.value.aws_profile | if . == "" then "-" else . end)  kubeconfig=\(.value.kubeconfig | if . == "" then "-" else . end)" end),
+    "Directories:",
+    ((.projects // {}) | if . == {} then "  (none)" else to_entries[] | "  \(.key)  \(.value)" end),
+    "Global: \(.default // "(none)")"'
+}
+
+# The identity for the current directory: the nearest bound parent, else the
+# global one. Empty when there is none.
+resolve() {
+  local dir
+  dir="$(pwd -P)"
+  db | jq -r --arg d "$dir" '
+    . as $db
+    | [(.projects // {}) | keys[] | select(. as $k | $k == "/" or $d == $k or ($d | startswith($k + "/")))]
+    | max_by(length) as $hit
+    | (if $hit then $db.projects[$hit] else $db.default end) // ""'
+}
+
+# generate NAME: write the settings file and print its path.
+generate() {
+  local name="$1" profile kube token="" out="$DIR/settings/$1.json"
+  exists "$name" || die "no identity '$name'; see: morph identity list"
+  profile="$(db | jq -r --arg n "$name" '.identities[$n].aws_profile')"
+  kube="$(db | jq -r --arg n "$name" '.identities[$n].kubeconfig')"
+  if [ -n "$profile" ]; then
+    check_profile "$profile"
+    token="$(printf %s "$P_SESSION" | sha1).json"
+    [ -f "$HOME/.aws/sso/cache/$token" ] || note "not signed in; run: aws sso login --sso-session $P_SESSION"
+  fi
+  if [ -n "$kube" ]; then [ -f "$kube" ] || die "identity '$name': no such file: $kube"; fi
+  db | jq --arg name "$name" --arg profile "$profile" --arg kube "$kube" --arg token "$token" '
+    # Permission rules write an absolute path as //path.
+    def rule: if startswith("~") then . else "/" + . end;
+    ([.identities[] | .kubeconfig | select(. != "" and . != $kube)] | unique) as $other_kube
+    | (["~/.kube/config", "~/.docker/config.json"] + $other_kube) as $hidden
+    | ("~/.aws/sso/cache/" + $token) as $token_path
+    | {
+        env: ({MORPH_IDENTITY: $name, KUBECONFIG: (if $kube == "" then "/dev/null" else $kube end)}
+          + (if $profile == "" then {} else {AWS_PROFILE: $profile} end)),
+        sandbox: {
+          enabled: true,
+          failIfUnavailable: true,
+          filesystem: (if $token == "" then {} else
+            {allowRead: ["~/.aws/config", $token_path], allowWrite: [$token_path]} end),
+          credentials: {
+            files: [$hidden[] | {path: ., mode: "deny"}],
+            envVars: [("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
+              | {name: ., mode: "deny"}]
+          }
+        },
+        permissions: {
+          # No Edit rule for ~/.aws: it would also stop the AWS CLI from saving a
+          # refreshed token. The Read rule already keeps the Edit tool out.
+          deny: (["Read(~/.aws/**)"] + [$hidden[] | rule | "Read(\(.))", "Edit(\(.))"] + ["Edit(~/.config/morph/**)"])
+        }
+      }' | put "$out"
+  printf '%s\n' "$out"
+}
+
+# For the SessionStart hook in the morph plugin.
+cmd_current() { resolve; }
+
+# settings [NAME]: for the launcher. Prints a path, or nothing without identity.
+cmd_settings() {
+  local name="${1-}"
+  if [ -z "$name" ]; then name="$(resolve)"; fi
+  if [ -z "$name" ] || [ "$name" = none ]; then return 0; fi
+  generate "$name"
+  note "using '$name'"
+}
+
+pick() {
+  local name="${1-}"
+  if [ -z "$name" ]; then name="$(resolve)"; fi
+  if [ -z "$name" ] || [ "$name" = none ]; then die "no identity for this directory; give a name"; fi
+  printf '%s\n' "$name"
+}
+
+cmd_show() { local name file; name="$(pick "${1-}")"; file="$(generate "$name")"; cat "$file"; }
+
+WARNS=0
+ok() { printf 'ok            %s\n' "$*"; }
+warn() { printf 'WARN          %s\n' "$*"; WARNS=$((WARNS + 1)); }
+
+check_aws() {
+  local arn
+  if ! arn="$(env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+      aws sts get-caller-identity --profile "$1" --query Arn --output text 2>/dev/null)"; then
+    warn "aws: profile $1 does not work; run: aws sso login --sso-session $P_SESSION"
+  elif [[ "$arn" == *"/AWSReservedSSO_${P_ROLE}_"* ]]; then
+    ok "aws: $arn"
+  else
+    warn "aws: expected role $P_ROLE, got $arn"
+  fi
+}
+
+# Every line is something a read-only identity must not be able to do. The
+# question is cluster-wide: a right granted in one namespace does not show.
+check_kube() {
+  local q got nl=$'\n'
+  if ! got="$(kubectl --kubeconfig "$1" --request-timeout=10s auth whoami -o jsonpath='{.status.userInfo.username}' 2>&1)"; then
+    warn "kubernetes: $(command -v kubectl || echo kubectl) failed: ${got##*"$nl"}"
+    return 0
+  fi
+  ok "kubernetes: $got"
+  while read -r q; do
+    # shellcheck disable=SC2086  # q is a fixed list of words
+    got="$(kubectl --kubeconfig "$1" --request-timeout=10s auth can-i $q -A 2>/dev/null)" || true
+    case "$got" in
+      no*) ok "kubernetes: cannot $q cluster-wide" ;;
+      yes*) warn "kubernetes: can $q" ;;
+      *) printf 'unverifiable  kubernetes: %s\n' "$q" ;;
+    esac
+  done <<'Q'
+get secrets
+create deployments
+delete pods
+create pods --subresource=exec
+create serviceaccounts --subresource=token
+Q
+}
+
+cmd_check() {
+  local name file profile kube
+  name="$(pick "${1-}")"
+  file="$(generate "$name")"
+  profile="$(jq -r '.env.AWS_PROFILE // ""' "$file")"
+  kube="$(jq -r '.env.KUBECONFIG' "$file")"
+  echo "identity: $name"
+  if [ -n "$profile" ]; then profile_fields "$profile"; check_aws "$profile"; fi
+  if [ "$kube" != /dev/null ]; then check_kube "$kube"; fi
+  [ "$WARNS" -eq 0 ]
+}
+
+command -v jq >/dev/null 2>&1 || die "jq is required"
+cmd="${1:-help}"
+if [ $# -gt 0 ]; then shift; fi
+case "$cmd" in
+  add|use|unuse|list|show|check|current|settings) "cmd_$cmd" "$@" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

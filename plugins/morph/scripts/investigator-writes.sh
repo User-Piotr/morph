@@ -31,10 +31,29 @@ CWD="$(jq -r '.cwd // empty' <<<"$INPUT" 2>/dev/null)"
 TARGET="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$INPUT" 2>/dev/null)"
 [[ -n "$CWD" && -n "$TARGET" ]] || deny "morph:investigator is read-only; describe the change in your summary instead."
 
-ROOT="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$CWD")"
-MEMORY="$(realpath -m -- "$ROOT/.claude/agent-memory-local/morph-investigator")"
-[[ "$TARGET" == /* ]] || TARGET="$CWD/$TARGET"
-TARGET="$(realpath -m -- "$TARGET")"
+# resolve PATH: absolute path with symlinks followed; missing parts are allowed.
+# `realpath -m` does this, but only in GNU coreutils. Fails on a symlink loop and
+# on `..` below a missing directory.
+resolve() {
+  local p="${1%/}" rest="" link n=0
+  while [[ ! -d "$p" || -L "$p" ]]; do
+    if [[ -L "$p" ]]; then
+      (( ++n <= 40 )) || return 1
+      link="$(readlink "$p")"
+      if [[ "$link" == /* ]]; then p="$link"; else p="$(dirname -- "$p")/$link"; fi
+    else
+      rest="/$(basename -- "$p")$rest"
+      p="$(dirname -- "$p")"
+    fi
+  done
+  [[ "$rest/" != */../* ]] || return 1
+  p="$(cd -P -- "$p" && pwd -P)" && printf '%s%s' "${p%/}" "$rest"
+}
 
-[[ "$TARGET" == "$MEMORY"/* ]] && exit 0
+ROOT="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$CWD")"
+MEMORY="$(resolve "$ROOT/.claude/agent-memory-local/morph-investigator")" || MEMORY=""
+[[ "$TARGET" == /* ]] || TARGET="$CWD/$TARGET"
+TARGET="$(resolve "$TARGET")" || TARGET=""
+
+[[ -n "$MEMORY" && "$TARGET" == "$MEMORY"/* ]] && exit 0
 deny "morph:investigator is read-only outside $MEMORY; describe the change in your summary instead."
