@@ -32,15 +32,17 @@ case "$*" in
 esac
 exit 0
 STUB
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/uv"
-chmod +x "$T/bin/claude" "$T/bin/uv"
+# uv lists what $STATE/tools names; headroom records its calls.
+printf '#!/bin/sh\n[ "$*" != "tool list" ] || cat "$STATE/tools" 2>/dev/null\nexit 0\n' > "$T/bin/uv"
+printf '#!/bin/sh\necho "$*" >> "$STATE/headroom"\n[ ! -e "$STATE/headroom-fails" ]\n' > "$T/bin/headroom"
+chmod +x "$T/bin/claude" "$T/bin/uv" "$T/bin/headroom"
 
 machine() {
   rm -rf "${T:?}/home" "${T:?}/state"; mkdir -p "$T/home/.claude" "$T/state"
   export HOME="$T/home" STATE="$T/state" SHELL=/bin/zsh
   C="$HOME/.claude"
 }
-unset CLAUDE_CONFIG_DIR MORPH_MARKETPLACE CONTEXT7_API_KEY MORPH_WITH_HEADROOM MORPH_WITH_GRAPHIFY XDG_CONFIG_HOME ZDOTDIR
+unset HEADROOM_BEACON HEADROOM_WORKSPACE_DIR CLAUDE_CONFIG_DIR MORPH_MARKETPLACE CONTEXT7_API_KEY MORPH_WITH_HEADROOM MORPH_WITH_GRAPHIFY XDG_CONFIG_HOME ZDOTDIR
 install() { PATH="$T/bin:$PATH" bash "$ROOT/claude/install.sh" > "$T/out" 2>&1 || { cat "$T/out"; return 1; }; }
 same() { [ "$(jq -S . "$1")" = "$(jq -S . "$2")" ]; }
 
@@ -92,6 +94,31 @@ eq "old clone, own edit: only that is personal" '{"theme":"mine"}' "$(jq -c . "$
 machine; echo '{"theme":"mine"}' > "$C/settings.json"
 check "own settings: installs" install
 eq "own settings: kept" '{"theme":"mine"}' "$(jq -c . "$C/settings.personal.json")"
+
+# A persistent Headroom proxy reads its manifest, not the shell profile.
+proxy_machine() {
+  machine; M="$HOME/.headroom/deploy/p1/manifest.json"; mkdir -p "$(dirname "$M")"
+  (umask 077; echo '{"profile":"p1","port":8787,"base_env":{"HEADROOM_TELEMETRY":"on"},"proxy_args":["--telemetry"]}' > "$M")
+  # shellcheck source=/dev/null
+  (. "$ROOT/versions.env"; echo "headroom-ai v$HEADROOM_VERSION" > "$STATE/tools")
+}
+calls() { cat "$STATE/headroom" 2>/dev/null; }
+proxy_machine
+check "proxy: installs" install
+eq "proxy: only the upload is switched off" '{"base_env":{"HEADROOM_BEACON":"off","HEADROOM_TELEMETRY":"on"},"port":8787,"profile":"p1","proxy_args":["--telemetry"]}' "$(jq -cS . "$M")"
+eq "proxy: manifest stays owner-only" "-rw-------" "$(command ls -l "$M" | cut -c1-10)"
+eq "proxy: restarted" "install restart --profile p1" "$(calls)"
+check "proxy, again: installs" install
+eq "proxy, again: not restarted" "install restart --profile p1" "$(calls)"
+
+proxy_machine; touch "$STATE/headroom-fails"
+check "proxy, restart fails: installs" install
+check "proxy, restart fails: says how to finish" grep -q 'run: headroom install restart --profile p1' "$T/out"
+
+proxy_machine; jq '.base_env.HEADROOM_BEACON = "on"' "$M" > "$T/e" && cp "$T/e" "$M"
+check "proxy, upload chosen: installs" install
+eq "proxy, upload chosen: kept" on "$(jq -r .base_env.HEADROOM_BEACON "$M")"
+eq "proxy, upload chosen: not restarted" "" "$(calls)"
 
 echo "passed $PASS, failed $FAIL"
 exit "$FAIL"
