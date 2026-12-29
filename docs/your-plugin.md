@@ -137,21 +137,12 @@ subagents: `alerting_manage_routing`, `analyze_loki_labels`,
 `check_datasources_health`, `generate_deeplink`, `render_grafana_app`,
 `suggest_loki_alloy_label_config`, `user_info`, `validate_provisioning_file`.
 
-To let them through, trust the server in morph. Trust passes every tool of the
-server, write-shaped names included, so protection then rests on the flags and
-the role. Two ways, both set by the user (see
+To let them through, name the server in `MORPH_READ_ONLY_SERVERS` (see
 [Trusting more servers](reference.md#trusting-more-servers)):
-
-- **Per user, by server name** (no file in the plugin):
-  `MORPH_READ_ONLY_SERVERS="plugin_grafana_grafana"`. Caveat: it also trusts a
-  plugin with the same plugin and server names installed from another
-  marketplace.
-- **Per marketplace, by declaration:** the plugin ships
-  `.claude-plugin/read-only-servers.json` (`{"servers": ["grafana"]}`) and users
-  set `MORPH_TRUSTED_MARKETPLACES="morph <marketplace>"`. Anyone who can push to
-  that marketplace can then declare a server read-only or drop
-  `--disable-write`, so require branch protection with a reviewer on
-  `plugins/*/scripts/` and the declaration first.
+`MORPH_READ_ONLY_SERVERS="plugin_grafana_grafana"`. Trust passes every tool of the
+server, write-shaped names included, so protection then rests on the flags and
+the role: require a reviewer on `plugins/*/scripts/`, where someone could drop
+`--disable-write`.
 
 ## Updates
 
@@ -183,6 +174,5 @@ public plugin directory; a private marketplace can ignore them.
 - Git access without prompting (credential helper; Git Credential Manager for
   Azure DevOps over HTTPS).
 - Remove any hand-installed copy of the same server before testing.
-- Branch protection with a reviewer on `plugins/*/scripts/`, and on the
-  declaration if you ship one.
+- Branch protection with a reviewer on `plugins/*/scripts/`.
 - Bump `version` on every change.

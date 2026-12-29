@@ -41,6 +41,9 @@ jobs:
       - name: learnings reply parsing
         run: bash claude/tests/learnings-reply.sh
 
+      - name: installer tests
+        run: bash claude/tests/install.sh
+
       - name: agent identity tests
         run: bash claude/tests/identity.sh
 

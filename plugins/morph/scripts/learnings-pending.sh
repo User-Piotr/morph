@@ -46,7 +46,7 @@ if [[ -f "$REPO/AGENTS.md" ]]; then
 fi
 SUGGEST=""
 if [[ "$PENDING" -gt 5 || "${BULLETS:-0}" -gt 60 || "${BYTES:-0}" -gt 8192 ]]; then
-  SUGGEST="The agent-maintained memory has grown (${PENDING} pending, ${BULLETS} bullets, ${BYTES} bytes); suggest running morph:learnings-consolidate when the task pauses, and do not run it unprompted."
+  SUGGEST="The agent-maintained memory has grown (${PENDING} pending, ${BULLETS} bullets, ${BYTES} bytes); suggest consolidating it with morph:learnings when the task pauses, and do not run it unprompted."
 fi
 [[ "$PENDING" -gt 0 || -n "$SUGGEST" ]] || exit 0
 

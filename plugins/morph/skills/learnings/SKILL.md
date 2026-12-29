@@ -1,13 +1,13 @@
 ---
 name: learnings
-description: How to propose durable learnings for a repository's AGENTS.md. Use when a session produced something worth recording, at the closing step of an agent's workflow, or when closing out a session headlessly.
+description: Propose durable learnings for a repository's AGENTS.md, or consolidate the ones it has. Use when a session produced something worth recording, when closing out a session headlessly, or when asked to "consolidate learnings" or "clean up AGENTS.md".
 ---
 
 # Proposing Learnings
 
 Read this when the closing step of a task has found something worth recording. It holds what qualifies, where the draft goes, and how to word it. The draft is always a proposal for the user to review — never a direct edit to `AGENTS.md` or `CLAUDE.md`.
 
-To merge duplicates, drop stale lines or split a grown section, use `morph:learnings-consolidate` — this skill only appends.
+To merge duplicates, drop stale lines or split a grown section, follow [consolidate.md](consolidate.md) instead.
 
 ## What qualifies
 

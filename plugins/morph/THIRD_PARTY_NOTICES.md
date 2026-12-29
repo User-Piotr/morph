@@ -1,8 +1,8 @@
 # Third-party notices
 
-## grilling, grill-me
+## grilling
 
-`skills/grilling/SKILL.md` is copied and `skills/grill-me/SKILL.md` is adapted from
+`skills/grilling/SKILL.md` is copied from
 https://github.com/mattpocock/skills at tag v1.3.2
 (85cbec972d7a79c278c793d272f7fc715850fad4), under the MIT licence below.
 

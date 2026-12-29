@@ -100,12 +100,21 @@ settings_generate() {
   rm -rf "$work"
 }
 
-# The full step: migrate a symlink into the repository, fold edits made since
-# the last run into the overlay, then generate.
+# Prints the claude/ directory of the morph clone a link points into, or fails.
+linked_template() {
+  local t dir
+  t="$(readlink "$1")"
+  case "$t" in /*) ;; *) t="$(dirname "$1")/$t" ;; esac
+  dir="$(cd -P "$(dirname "$t")" 2>/dev/null && pwd)" || return 1
+  [ -f "$dir/scripts/block-mutations.sh" ] && printf '%s\n' "$dir"
+}
+
+# The full step: fold edits made since the last run into the overlay, then
+# generate.
 settings_sync() {
   local out="$CLAUDE_HOME/settings.json" over="$CLAUDE_HOME/settings.personal.json"
   local gen="$CLAUDE_HOME/.settings.generated.json" tpl="$CONF_DIR/settings.json"
-  local work overlay base f
+  local work overlay base f src
   command -v jq >/dev/null 2>&1 || { log "jq is required to generate settings.json"; return 1; }
   mkdir -p "$CLAUDE_HOME"
   work="$(mktemp -d "$CLAUDE_HOME/.settings-work.XXXXXX")"
@@ -118,39 +127,16 @@ settings_sync() {
     jq -e . "$f" >/dev/null 2>&1 || { rm -rf "$work"; log "not valid JSON, fix or remove it and rerun: $f"; return 1; }
   done
 
-  # Migration, once: ~/.claude/settings.json used to be a symlink to the
-  # template, so everything `claude plugin …` and /config wrote landed in the
-  # repository. Move those edits to the overlay and restore the template.
-  # -ef, not a string compare: the old link may name the template through
-  # another spelling of the same path (a symlinked parent, macOS /private).
-  if [ -L "$out" ] && [ "$out" -ef "$tpl" ]; then
-    log "settings.json is a symlink into this repository; replacing it with a generated file"
-    if git -C "$CONF_DIR" rev-parse --git-dir >/dev/null 2>&1 \
-       && ! git -C "$CONF_DIR" diff HEAD --quiet -- settings.json; then
-      git -C "$CONF_DIR" show HEAD:./settings.json > "$work/head.json"
-      settings_delta "$tpl" "$work/head.json" > "$work/moved.json"
-      settings_gone  "$tpl" "$work/head.json" > "$work/lost.json"
-      settings_backup "$tpl" settings.json.repository
-      [ -f "$over" ] && settings_backup "$over" settings.personal.json
-      if [ "$(cat "$work/moved.json")" != "null" ]; then
-        settings_fold "$work/moved.json" "$overlay" "moved from claude/settings.json to settings.personal.json"
-        settings_put "$overlay" "$over"
-      fi
-      if [ "$(cat "$work/lost.json")" != "null" ]; then
-        log "removed from the template, not carried over (the overlay cannot remove a template key):"
-        settings_keys "$work/lost.json" | while IFS= read -r k; do log "    $k"; done
-      fi
-      git -C "$CONF_DIR" checkout HEAD -- settings.json
-      log "claude/settings.json restored to HEAD"
-    fi
-    rm -f "$out"
-  fi
-
   # Drift: what Claude Code (`claude plugin …`, /plugin, /config) changed in the
   # output since it was generated belongs to this machine, so it goes to the
   # overlay. Without a previous copy the template is the baseline.
   if [ -f "$out" ]; then
-    if [ -f "$gen" ]; then base="$gen"; else base="$tpl"; log "no previous generated copy; comparing settings.json with the template"; fi
+    if [ -L "$out" ] && src="$(linked_template "$out")"; then
+      # Up to 1.0.8 settings.json was a link to the template of some clone. Only
+      # edits made there are personal; the old template itself is not.
+      base="$work/linked.json"
+      git -C "$src" show HEAD:./settings.json > "$base" 2>/dev/null || cp "$out" "$base"
+    elif [ -f "$gen" ]; then base="$gen"; else base="$tpl"; log "no previous generated copy; comparing settings.json with the template"; fi
     settings_delta "$out" "$base" > "$work/drift.json"
     if [ "$(cat "$work/drift.json")" != "null" ]; then
       [ -f "$over" ] && settings_backup "$over" settings.personal.json

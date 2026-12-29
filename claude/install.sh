@@ -43,15 +43,17 @@ done
 # Claude Code made to it since the last run are folded into the overlay first.
 settings_sync
 
-# Earlier versions linked agents/, skills/, docs/ and the learnings scripts from
-# this directory. Those files moved into the plugin, so their links now point
-# at nothing; a leftover agent would also shadow the plugin's under its old
-# name. Remove only dangling links that point into this directory.
+# Links into a morph clone that this one does not use: files that moved into the
+# plugins, and anything an older clone elsewhere linked. A leftover agent would
+# stand beside the plugin's under its old name.
 for l in "$CLAUDE_HOME"/agents/* "$CLAUDE_HOME"/skills/* "$CLAUDE_HOME"/docs/* "$CLAUDE_HOME"/scripts/*; do
-  [ -L "$l" ] && [ ! -e "$l" ] || continue
-  case "$(readlink "$l")" in
-    "$CONF_DIR"/*) rm "$l"; log "removed stale ${l#"$CLAUDE_HOME"/}" ;;
-  esac
+  [ -L "$l" ] || continue
+  target="$(readlink "$l")"
+  root="$(dirname "$(dirname "$target")")"
+  case "$target" in */claude/agents/*|*/claude/skills/*|*/claude/docs/*|*/claude/scripts/*) ;; *) continue ;; esac
+  if [ ! -e "$l" ] || { [ "$root" != "$CONF_DIR" ] && [ -f "$root/scripts/block-mutations.sh" ]; }; then
+    rm "$l"; log "removed old link ${l#"$CLAUDE_HOME"/}"
+  fi
 done
 
 step "Plugins"
@@ -61,9 +63,8 @@ DOMAIN="devops@morph"
 #   MORPH_MARKETPLACE="$PWD" ./install.sh claude
 # The default follows the stable channel: it moves only on a tagged release.
 # Follow main instead with MORPH_MARKETPLACE=User-Piotr/morph#main.
-MARKETPLACE="${MORPH_MARKETPLACE:-${AGENT_CONFIG_MARKETPLACE:-User-Piotr/morph#stable}}"
-# Before the rename the marketplace was called agent-config.
-OLD_MARKETPLACE="agent-config"
+MARKETPLACE="${MORPH_MARKETPLACE:-User-Piotr/morph#stable}"
+KNOWN_MARKETPLACES="$CLAUDE_HOME/plugins/known_marketplaces.json"
 
 # `claude plugin marketplace add` and `claude plugin install` at user scope
 # rewrite ~/.claude/settings.json — keys reordered, "opus" turned into
@@ -74,46 +75,27 @@ OLD_MARKETPLACE="agent-config"
 
 plugin_present() { claude plugin list 2>/dev/null | grep -qF "$1"; }
 
-# One-time migration from the agent-config marketplace; devops goes first
-# because it depends on morph. Whether devops was on cannot be carried over:
-# the pull that brought this script already replaced the old plugin ids in the
-# template. The message below says how to switch it on.
-if claude plugin marketplace list 2>/dev/null | grep -qw "$OLD_MARKETPLACE"; then
-  for p in "devops@$OLD_MARKETPLACE" "morph@$OLD_MARKETPLACE" "devops-core@$OLD_MARKETPLACE"; do
-    plugin_present "$p" && claude plugin uninstall "$p" >/dev/null && log "uninstalled $p"
-  done
-  claude plugin marketplace remove "$OLD_MARKETPLACE" >/dev/null && log "removed marketplace $OLD_MARKETPLACE (renamed to morph)"
+# What versions before 1.0.9 left behind: earlier plugin and marketplace names, a
+# marketplace that follows main, and MCP servers the plugins now provide.
+for p in devops-core@morph devops@agent-config morph@agent-config devops-core@agent-config; do
+  if plugin_present "$p"; then claude plugin uninstall "$p" >/dev/null && log "uninstalled $p"; fi
+done
+if claude plugin marketplace list 2>/dev/null | grep -qw agent-config; then
+  claude plugin marketplace remove agent-config >/dev/null && log "removed marketplace agent-config"
 fi
-
-# One-time migration to the release channel: a marketplace registered without a
-# ref follows main. Re-add it at the ref; the install loop below restores any
-# plugin the removal took with it. Only for a ref-bearing GitHub spec, so a
-# local-path override is left alone.
-KNOWN_MARKETPLACES="$CLAUDE_HOME/plugins/known_marketplaces.json"
-# Never remove a working marketplace for a ref that does not resolve: before the
-# first release there is no stable branch, and a failed re-add would leave the
-# machine with no marketplace and no plugins. Fall back to the default branch.
-case "$MARKETPLACE" in
-  *#*)
-    MP_REF="${MARKETPLACE#*#}"
-    if ! git ls-remote --exit-code "https://github.com/${MARKETPLACE%%#*}.git" \
-         "refs/heads/$MP_REF" "refs/tags/$MP_REF" >/dev/null 2>&1; then
-      log "ref $MP_REF not found for ${MARKETPLACE%%#*}; staying on the default branch"
-      MARKETPLACE="${MARKETPLACE%%#*}"
-    fi ;;
-esac
-case "$MARKETPLACE" in
-  *#*)
-    if claude plugin marketplace list 2>/dev/null | grep -qw morph \
-       && [ -f "$KNOWN_MARKETPLACES" ] \
-       && [ -z "$(jq -r '.morph.source.ref // empty' "$KNOWN_MARKETPLACES" 2>/dev/null)" ]; then
-      claude plugin marketplace remove morph >/dev/null \
-        && log "marketplace morph followed main; re-adding at ${MARKETPLACE#*#}"
-    fi ;;
-esac
+if [ "$(jq -r '.morph.source | select(.source == "github" and .ref == null) | "main"' "$KNOWN_MARKETPLACES" 2>/dev/null)" = main ] \
+   && [ "${MARKETPLACE#*#}" != "$MARKETPLACE" ]; then
+  claude plugin marketplace remove morph >/dev/null && log "marketplace morph followed main; adding it at ${MARKETPLACE#*#}"
+fi
+USER_MCP="$(claude mcp list 2>/dev/null || true)"
+for n in context7 awslabs.aws-documentation-mcp-server; do
+  # At line start: a plugin's own server is listed as plugin:morph:context7.
+  if grep -q "^$n:" <<<"$USER_MCP"; then claude mcp remove "$n" --scope user >/dev/null && log "removed user-scope MCP $n"; fi
+done
 
 claude plugin marketplace list 2>/dev/null | grep -qw morph \
-  || claude plugin marketplace add "$MARKETPLACE" >/dev/null || true
+  || claude plugin marketplace add "$MARKETPLACE" >/dev/null \
+  || log "marketplace add failed — run: claude plugin marketplace add $MARKETPLACE"
 
 # morph is the core team. devops is a domain plugin: off by default in the
 # marketplace (defaultEnabled: false), switched on here by settings.json.
@@ -153,37 +135,6 @@ else
   log "no CONTEXT7_API_KEY in .env — context7 runs unauthenticated (lower rate limit)"
 fi
 
-# Optional third-party skills: Matt Pocock's set (grilling, grill-me, tdd, …),
-# pinned to a tag in versions.env, installed only on request:
-#   MORPH_WITH_MATTPOCOCK_SKILLS=1 ./install.sh
-# morph ships its own copy of grilling and grill-me; with this set on as well
-# the two `grilling` skills compete, so keep one of them switched on.
-# The choice is personal: it goes to the overlay, never to the template.
-if [ "${MORPH_WITH_MATTPOCOCK_SKILLS:-}" = 1 ]; then
-  MP_SPEC="mattpocock/skills#$MATTPOCOCK_SKILLS_REF"
-  have_ref="$(jq -r '.mattpocock.source.ref // empty' "$KNOWN_MARKETPLACES" 2>/dev/null || true)"
-  if [ -n "$have_ref" ] && [ "$have_ref" != "$MATTPOCOCK_SKILLS_REF" ]; then
-    claude plugin marketplace remove mattpocock >/dev/null && log "mattpocock skills $have_ref -> $MATTPOCOCK_SKILLS_REF"
-  fi
-  claude plugin marketplace list 2>/dev/null | grep -qw mattpocock \
-    || claude plugin marketplace add "$MP_SPEC" >/dev/null || log "marketplace add failed — run: claude plugin marketplace add $MP_SPEC"
-  if plugin_present mattpocock-skills@mattpocock; then
-    claude plugin update mattpocock-skills@mattpocock >/dev/null 2>&1 || true
-  else
-    claude plugin install mattpocock-skills@mattpocock >/dev/null && log "installed mattpocock-skills@mattpocock ($MATTPOCOCK_SKILLS_REF)"
-  fi
-  MP_DELTA="$(mktemp)"
-  jq -n --arg r "$MATTPOCOCK_SKILLS_REF" '{
-    extraKnownMarketplaces: {mattpocock: {source: {source: "github", repo: "mattpocock/skills", ref: $r}}},
-    enabledPlugins: {"mattpocock-skills@mattpocock": true}}' > "$MP_DELTA"
-  OVERLAY="$CLAUDE_HOME/settings.personal.json"
-  [ -f "$OVERLAY" ] || echo '{}' > "$OVERLAY"
-  if [ "$(settings_merge "$OVERLAY" "$MP_DELTA" | jq -S .)" != "$(jq -S . "$OVERLAY")" ]; then
-    settings_fold "$MP_DELTA" "$OVERLAY" "kept in settings.personal.json"
-  fi
-  rm -f "$MP_DELTA"
-fi
-
 settings_generate
 PLUGIN_STATE="$(claude plugin list 2>/dev/null | grep -A4 -F "$CORE" || true)"
 case "$PLUGIN_STATE" in
@@ -196,25 +147,6 @@ case "$(claude plugin list 2>/dev/null | grep -A4 -F "$DOMAIN" || true)" in
   *)             log "$DOMAIN is installed but off. Switch it on in /plugin, or: claude plugin enable $DOMAIN" ;;
 esac
 log "(a plugin you switch later is kept in ~/.claude/settings.personal.json by the next ./install.sh)"
-
-# The plugins now provide context7 and aws-documentation. The user-scope copies
-# earlier versions registered would run beside them (and an identical one hides
-# the plugin's), so they go once the plugin is in place. Matched at line start:
-# a plugin's own entry is listed as plugin:morph:context7.
-INSTALLED=$(claude mcp list 2>/dev/null || true)
-if plugin_present "$CORE"; then
-  for n in context7 awslabs.aws-documentation-mcp-server; do
-    if printf '%s\n' "$INSTALLED" | grep -q "^$n:"; then
-      claude mcp remove "$n" --scope user >/dev/null && log "removed user-scope MCP $n"
-    fi
-  done
-fi
-
-# Agent memory lives in each repository's working tree, so it is not moved from
-# here. Name the renames; run them in every repository that has the old paths.
-log "in each repository with .claude/agent-memory-local/devops-core-*, rename:"
-log "  devops-core-devops-implementer -> morph-implementer"
-log "  devops-core-troubleshooter     -> morph-investigator"
 
 step "Global gitignore"
 # Claude Code drops machine-local files next to whatever repository it runs
