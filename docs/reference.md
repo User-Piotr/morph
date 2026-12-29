@@ -356,119 +356,6 @@ The sandbox and `permissions` are separate, but coupled in one direction: a
 sandbox. Deny a CLI's credential file and the CLI stops working. Only `Read(...)`
 and `Edit(...)` path rules take effect; `Write(...)` is accepted and ignored.
 
-## Agent credentials
-
-Agents run with your own cloud credentials. A read-only role protects
-nothing while the agent can still read your admin credentials from disk, so
-the boundary has two layers:
-
-- **Hard layer:** a separate identity for the agent, and a sandbox that
-  cannot read your credential files and cannot be bypassed. This is the
-  boundary.
-- **Soft layer:** the Bash guard asks (main session) or denies (subagent)
-  when a command selects credentials outside the lists you declare. It
-  matches text, so it catches mistakes, not a determined agent.
-
-morph knows no accounts or clusters. Your values live in
-`~/.claude/settings.personal.json`, your `~/.aws/config` and your own cloud
-and GitOps repositories.
-
-### Hard layer
-
-1. **Identity.** A separate IAM Identity Center user, assigned only an
-   `AgentReadOnly` permission set, with its own `[sso-session]` and
-   profiles in `~/.aws/config`. Log in to it in a separate browser profile.
-   For the permission set, use either `ViewOnlyAccess` (metadata only) or
-   `ReadOnlyAccess` with an explicit `Deny` on `secretsmanager:GetSecretValue`
-   and `kms:Decrypt`. `ReadOnlyAccess` also reads S3 objects and Lambda and
-   ECS environment variables. Keep each assignment permanent: re-creating it
-   changes the role ARN.
-2. **Kubernetes.** On EKS, an access entry for the agent role (the full SSO
-   role ARN, path included) with `kubernetesGroups: [agent-readonly]` and no
-   access policy. Bind that group in RBAC kept in your GitOps repository:
-   - to the built-in `view` (no Secrets, exec or port-forward);
-   - to a ClusterRole with `get`, `list` and `watch` on the CRDs you read
-     (`view` is aggregated, so it cannot hold extra rules);
-   - optionally, to a Role with `get` on `services/proxy` limited by
-     `resourceNames` to your metrics and logs services.
-
-   On-premise, bind a ServiceAccount the same way. Build the agent
-   kubeconfig apart from yours:
-
-   ```bash
-   aws eks update-kubeconfig --name <cluster> --profile <agent-profile> \
-     --kubeconfig ~/.kube/agent --alias agent-<cluster>
-   ```
-
-3. **Sandbox**, in `~/.claude/settings.personal.json`:
-
-   ```json
-   {
-     "env": { "AWS_PROFILE": "<agent-profile>", "KUBECONFIG": "~/.kube/agent" },
-     "sandbox": {
-       "enabled": true,
-       "allowUnsandboxedCommands": false,
-       "failIfUnavailable": true,
-       "filesystem": {
-         "denyRead": ["~/.aws/sso/cache", "~/.aws/cli/cache", "~/.kube/config", "~/.docker/config.json"],
-         "allowRead": ["~/.aws/sso/cache/<sha1-of-agent-sso-session-name>.json"]
-       }
-     },
-     "permissions": {
-       "deny": [
-         "Read(~/.aws/sso/cache)", "Read(~/.aws/cli/cache)", "Read(~/.kube/config)", "Read(~/.docker/config.json)",
-         "Edit(~/.aws/sso/cache)", "Edit(~/.aws/cli/cache)", "Edit(~/.kube/config)", "Edit(~/.docker/config.json)"
-       ]
-     }
-   }
-   ```
-
-   - With unsandboxed retry allowed, `dangerouslyDisableSandbox` walks past
-     every file rule; `false` makes Claude Code ignore it.
-   - A `Read` deny covers Read, Grep and Glob, and Bash inside the sandbox.
-     The `Edit` denies cover NotebookEdit.
-   - `~/.aws/cli/cache` holds ready STS credentials of every role you
-     assumed, admin included.
-   - On Linux and WSL a path must exist before its rule takes effect.
-   - Add `<repo>/.git/worktrees` to `allowWrite` if agents use worktrees,
-     and check in `/sandbox` that it applies.
-
-4. **Environment.** Export no `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-   `AWS_SESSION_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` or registry token in the
-   shell that starts Claude.
-
-Run `aws sso login` in your own terminal: the sandbox blocks the sign-in
-page. Once the hard layer is in place, the session loses your admin reads
-too; run those in your own terminal.
-
-**Known gap: the GitHub CLI token.** Every `gh` account's token sits in one
-`~/.config/gh/hosts.yml`, so a file rule cannot hide one and keep another.
-A readable token with push lets the agent change a cluster through a
-GitOps repository.
-
-### Soft layer
-
-| Variable | Holds |
-|---|---|
-| `MORPH_AGENT_AWS_PROFILES` | AWS profile names |
-| `MORPH_AGENT_KUBECONFIGS` | kubeconfig paths (recommended) |
-| `MORPH_AGENT_KUBE_CONTEXTS` | Kubernetes context names |
-
-Space-separated, set in the overlay `env`. With none set, the guard behaves
-as before. With a list set, selecting credentials outside it gets the
-verdict: a flag, a variable, unsetting a variable, a wrapper or a
-credential-switching tool. Credential-override flags and kubeconfig edits
-get it too. `claude/tests/guards.sh` lists every covered form.
-
-### Check
-
-`claude/scripts/agent-credentials-check.sh` proves both layers: the
-effective sandbox settings, the hidden files, the environment, the roles
-each AWS profile can reach, and `kubectl auth can-i` per context. It prints
-one line per item (`ok`, `WARN`, `unverifiable`, `unreachable`, `skipped`);
-run directly, its exit status is the WARN count. `install.sh` runs it when
-a list is set and never fails on it.
-
 ## Learnings loop
 
 The plugin's `SessionEnd` hook starts it. When a session ends, a headless child reads the transcript and appends a dated
@@ -556,6 +443,61 @@ morph identity check        # signs in and lacks cluster-wide write access?
   in `excludedCommands`, and commands you approve to run outside the sandbox,
   see all your credentials. `gh` keeps using your token. With Claude Code in
   Bedrock mode, Headroom does not route a session that has an identity.
+
+### Preparing the agent's access
+
+An identity is only as safe as the role behind it. `morph identity` does not
+create anything in AWS or Kubernetes; set this up once per organisation.
+
+**AWS.** Create an IAM Identity Center permission set and assign it to a
+separate user for the agent, one per person, so CloudTrail tells the two apart:
+
+- Start from `ViewOnlyAccess` and allow the missing reads one by one, such as
+  `iam:GetRole`. A forgotten read is then an `AccessDenied`, not a leak.
+  `ReadOnlyAccess` also reads S3 objects, which includes Terraform state and the
+  passwords in it.
+- Deny `secretsmanager:GetSecretValue`, `kms:Decrypt`, `s3:GetObject` and
+  `sts:AssumeRole`, in case someone widens the allow list later.
+- Keep at least one assignment per account. Removing the last one deletes the
+  role, and the next assignment creates it under another ARN.
+
+Give the agent its own `[sso-session]` in `~/.aws/config` and sign in to it, in
+your own terminal, as the agent user:
+
+```ini
+[sso-session acme-agent]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[profile acme-agent]
+sso_session = acme-agent
+sso_account_id = 111122223333
+sso_role_name = AgentReadOnly
+region = eu-west-1
+```
+
+**Kubernetes.** On EKS, add an access entry for the role (the full SSO role ARN,
+path included) with the group `agent-readonly`, no access policy and no custom
+username. Bind the group in RBAC:
+
+- the built-in `view` ClusterRole, which leaves out Secrets, exec and
+  port-forward;
+- a second ClusterRole with `get`, `list` and `watch` on nodes and the custom
+  resources you use; `view` is aggregated and cannot hold extra rules;
+- optionally `get` on `services/proxy`, limited by `resourceNames`. Check the
+  service first: some change state on a `GET`.
+
+On-premise, bind a ServiceAccount the same way. Then write a kubeconfig apart
+from yours:
+
+```bash
+aws eks update-kubeconfig --name <cluster> --profile acme-agent \
+  --kubeconfig ~/.kube/acme-agent --alias acme-agent
+```
+
+**Known gap: GitHub.** The agent uses your `gh` token. If it can push to a
+GitOps repository, it can change a cluster despite its read-only role.
 
 ## Requirements
 
