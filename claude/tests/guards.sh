@@ -75,6 +75,21 @@ b allow "" "kubectl --context prod -n web auth can-i delete pods"
 b ask ""  "kubectl auth can-i create pods && kubectl delete pod x"
 b ask ""  'kubectl auth can-i create "$(kubectl delete pod x)"'
 b ask ""  "kubectl delete pod can-i"
+# A command continued on the next line is one command.
+b ask  "" $'kubectl --context prod \\\n delete pod x'
+b deny sub:morph:implementer $'kubectl --context prod \\\n delete pod x'
+b ask  "" $'terraform -chdir=x \\\n  apply'
+b ask  "" $'kube\\\nctl delete pod x'
+b ask  "" $'helm \\\n -n web \\\n upgrade a ./c'
+b ask  "" $'bash -c "kubectl --context prod \\\n delete pod x"'
+b allow sub:morph:implementer $'helm upgrade a ./c \\\n --dry-run'
+b allow "" $'kubectl get pods \\\n -n delete-me'
+b ask  "" $'cat <<EOF | \\\n sh\nkubectl delete pod x\nEOF'
+# Not a continuation: the next line runs on its own.
+b ask  "" $'echo a\\\\\nkubectl delete pod x'
+b ask  "" $'# note \\\nkubectl delete pod x'
+b ask  "" $'kubectl -l "a #b" \\\n delete pod x'
+b ask  "" $'cat > f <<\'EOF\'\nx \\\nEOF\nkubectl delete pod x'
 b ask ""  "echo hi && terraform apply"
 b ask ""  'echo $(terraform destroy)'
 b ask ""  'bash -c "helm upgrade rel ./chart"'
