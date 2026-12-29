@@ -50,7 +50,7 @@ role, the cluster access and the limits.
 | **morph** (plugin, always on) | `morph:morph` plans, asks for approval, delegates, reviews. `implementer` writes the code, `investigator` reads and diagnoses, `reviewer` grades the diff. Skills for branches, commits and PRs, and for keeping `AGENTS.md` learnings. |
 | **devops** (plugin, opt-in) | Terraform, Helm, Kubernetes, AWS and pipeline skills, the AWS docs server, and a short brief that tells every agent when to load them. |
 | **morph identity** (command) | Read-only AWS and Kubernetes credentials for the agent, chosen per project. |
-| **claude/** (policy) | Sandbox, permissions, and guards that make every live change (`terraform apply`, `kubectl apply`, `git push`, …) ask first — and refuse it outright to subagents. |
+| **claude/** (policy) | Sandbox, permissions, and guards that make Terraform, Helm, Kubernetes, Argo CD, `git push` and GitHub writes ask first, and refuse them to subagents. They read the command, not what a script does, and leave the `aws` CLI to a read-only identity. |
 
 ## How a task goes
 
