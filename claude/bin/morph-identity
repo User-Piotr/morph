@@ -68,11 +68,11 @@ here() { git rev-parse --show-toplevel 2>/dev/null || pwd -P; }
 sha1() { if command -v sha1sum >/dev/null 2>&1; then sha1sum; else shasum; fi | cut -d' ' -f1; }
 
 # One line per profile in ~/.aws/config: name, sso_session, sso_role_name,
-# separated by \x1f so that empty fields survive `read`.
+# sso_account_id, separated by \x1f so that empty fields survive `read`.
 aws_profiles() {
   [ -f "$AWS_CONFIG" ] || return 0
   awk '
-    function flush() { if (p != "") printf "%s\037%s\037%s\n", p, v["sso_session"], v["sso_role_name"] }
+    function flush() { if (p != "") printf "%s\037%s\037%s\037%s\n", p, v["sso_session"], v["sso_role_name"], v["sso_account_id"] }
     /^[ \t]*[#;]/ { next }
     /^[ \t]*\[/ {
       flush(); split("", v); p = $0
@@ -89,11 +89,11 @@ aws_profiles() {
     END { flush() }' "$AWS_CONFIG"
 }
 
-# profile_fields NAME: sets P_SESSION and P_ROLE.
+# profile_fields NAME: sets P_SESSION, P_ROLE and P_ACCOUNT.
 profile_fields() {
-  local p s r
-  while IFS=$'\037' read -r p s r; do
-    if [ "$p" = "$1" ]; then P_SESSION="$s"; P_ROLE="$r"; return 0; fi
+  local p s r a
+  while IFS=$'\037' read -r p s r a; do
+    if [ "$p" = "$1" ]; then P_SESSION="$s"; P_ROLE="$r"; P_ACCOUNT="$a"; return 0; fi
   done < <(aws_profiles)
   return 1
 }
@@ -101,10 +101,10 @@ profile_fields() {
 # The agent reads the token of its SSO session, and that token fetches every
 # role its user is assigned. Refuse one that a profile with another role shares.
 check_profile() {
-  local profile="$1" p s r others=""
+  local profile="$1" p s r a others=""
   profile_fields "$profile" || die "no profile '$profile' in $AWS_CONFIG"
   [ -n "$P_SESSION" ] || die "profile '$profile' has no sso_session; an identity needs its own [sso-session]"
-  while IFS=$'\037' read -r p s r; do
+  while IFS=$'\037' read -r p s r a; do
     if [ "$s" = "$P_SESSION" ] && [ "$r" != "$P_ROLE" ]; then others+=" $p($r)"; fi
   done < <(aws_profiles)
   [ -n "$others" ] || return 0
@@ -260,10 +260,10 @@ check_aws() {
   if ! arn="$(env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
       aws sts get-caller-identity --profile "$1" --query Arn --output text 2>/dev/null)"; then
     warn "aws: profile $1 does not work; run: aws sso login --sso-session $P_SESSION"
-  elif [[ "$arn" == *"/AWSReservedSSO_${P_ROLE}_"* ]]; then
+  elif [[ "$arn" == *":$P_ACCOUNT:"*"/AWSReservedSSO_${P_ROLE}_"* ]]; then
     ok "aws: $arn"
   else
-    warn "aws: expected role $P_ROLE, got $arn"
+    warn "aws: expected role $P_ROLE in account $P_ACCOUNT, got $arn"
   fi
 }
 
@@ -282,7 +282,7 @@ check_kube() {
     case "$got" in
       no*) ok "kubernetes: cannot $q cluster-wide" ;;
       yes*) warn "kubernetes: can $q" ;;
-      *) printf 'unverifiable  kubernetes: %s\n' "$q" ;;
+      *) warn "kubernetes: could not verify: $q" ;;
     esac
   done <<'Q'
 get secrets

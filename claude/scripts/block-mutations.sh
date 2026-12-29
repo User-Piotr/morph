@@ -153,7 +153,9 @@ verdict() {
 # is not a command. Except when the opening line feeds the heredoc to a shell
 # (`bash <<EOF`, `cat <<EOF | sh`, `ssh host <<EOF`): then the body runs, and
 # is judged like any other command. The shell has to stand as its own word, so
-# `cat > deploy.sh <<EOF` still writes a script without being read as one.
+# `cat > deploy.sh <<EOF` still writes a script without being read as one. An
+# opening line that continues on the next may name its shell there, so its body
+# is judged too.
 # `<<<` is a here-string, not a heredoc, and is left alone.
 BODY="$(printf '%s\n' "$COMMAND" | awk -v q="'" '
   skip { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t); if (t == term) skip = 0; next }
@@ -164,9 +166,28 @@ BODY="$(printf '%s\n' "$COMMAND" | awk -v q="'" '
       sub(/^[^<]*<<-?[ \t]*/, "", s)
       gsub("[\"" q "]", "", s)
       term = s
-      skip = (tolower($0) ~ "(^|[ |;&(/])(bash|sh|zsh|dash|ksh|ssh|su|eval)( |$)") ? 0 : 1
+      skip = (tolower($0) ~ "(^|[ |;&(/])(bash|sh|zsh|dash|ksh|ssh|su|eval)( |$)" || $0 ~ /\\$/) ? 0 : 1
     }
   }')"
+
+# A backslash at the end of a line continues the command, so
+# `kubectl --context prod \` + `delete pod x` is judged as one. After heredocs,
+# whose terminator must stay on its own line. An even number of backslashes is
+# not a continuation, and neither is one in a comment: a line with a `#` word is
+# judged both joined and alone, because the `#` may also stand in quotes.
+BODY="$(printf '%s\n' "$BODY" | awk '
+  {
+    line = $0; n = 0
+    while (substr(line, length(line) - n, 1) == "\\" && n < length(line)) n++
+    cont = n % 2
+    if (cont) line = substr(line, 1, length(line) - 1)
+    if (cont && line ~ /(^|[ \t;&|(])#/) alone = 1
+    if (alone) print line
+    if (cont) { buf = buf line; open = 1; next }
+    if (open) print buf line; else if (!alone) print line
+    buf = ""; open = 0; alone = 0
+  }
+  END { if (open) print buf }')"
 
 # The replacement is a backslash followed by a real newline, not \n: \n on the
 # right-hand side is a GNU extension, and BSD sed on macOS writes a literal

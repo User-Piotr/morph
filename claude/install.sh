@@ -249,8 +249,8 @@ log "in $IGNORE"
 step "Sandbox dependencies"
 # settings.json enables the Bash sandbox. On macOS it needs nothing — Seatbelt
 # is part of the OS. On Linux and WSL2 it needs bubblewrap for filesystem
-# isolation and socat to relay network traffic; without both, `sandbox.enabled`
-# is a no-op and Claude Code warns once, then runs commands unsandboxed.
+# isolation and socat to relay network traffic; without both, `failIfUnavailable`
+# keeps Claude Code from starting.
 # Not installed here because it needs root.
 if [ "$(uname -s)" = "Darwin" ]; then
   log "macOS: Seatbelt is built in, nothing to install"
@@ -259,7 +259,7 @@ else
   for b in bwrap socat; do command -v "$b" >/dev/null 2>&1 || MISSING="$MISSING $b"; done
   if [ -n "$MISSING" ]; then
     log "missing:$MISSING"
-    log "install with: sudo apt-get install$MISSING"
+    log "Claude Code will not start without the sandbox. Install with: sudo apt-get install$MISSING"
   else
     log "bubblewrap and socat present"
   fi

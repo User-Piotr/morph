@@ -30,6 +30,7 @@ sso_role_name = ReadOnly
 # comment
 [profile one-agent]
 sso_session = one # trailing
+sso_account_id = 111122223333
 sso_role_name = AgentReadOnly
 [profile two-agent]
 sso_session=two
@@ -43,12 +44,13 @@ cat > "$BIN/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *whoami*) if [ -n "${KUBE_DOWN-}" ]; then printf 'noise\ndial tcp: i/o timeout\n' >&2; exit 1; fi; echo agent ;;
-  *can-i*) if [ -n "${KUBE_YES-}" ]; then echo yes; else echo no; exit 1; fi ;;
+  *can-i*) if [ -n "${KUBE_MUTE-}" ]; then exit 1; fi
+    if [ -n "${KUBE_YES-}" ]; then echo yes; else echo no; exit 1; fi ;;
 esac
 STUB
 cat > "$BIN/aws" <<'STUB'
 #!/usr/bin/env bash
-echo "arn:aws:sts::111122223333:assumed-role/AWSReservedSSO_${AWS_ROLE:-AgentReadOnly}_abc/agent"
+echo "arn:aws:sts::${AWS_ACCOUNT:-111122223333}:assumed-role/AWSReservedSSO_${AWS_ROLE:-AgentReadOnly}_abc/agent"
 STUB
 chmod +x "$BIN"/*
 # Only the tools the scripts need, so a Headroom on this machine stays out.
@@ -117,6 +119,8 @@ gen "json: without a kubeconfig there is no cluster" '.env.KUBECONFIG == "/dev/n
 row "check: clean" "cannot get secrets" 0 "$W/a" identity check
 KUBE_YES=1 row "check: writable cluster" "WARN          kubernetes: can delete pods" 1 "$W/a" identity check
 KUBE_DOWN=1 row "check: cluster failure names the reason" "kubectl failed: dial tcp: i/o timeout" 1 "$W/a" identity check
+AWS_ACCOUNT=999988887777 row "check: wrong account" "in account 111122223333" 1 "$W/a" identity check
+KUBE_MUTE=1 row "check: no answer is not a pass" "could not verify: get secrets" 1 "$W/a" identity check
 AWS_ROLE=Admin row "check: wrong role" "expected role AgentReadOnly" 1 "$W/a" identity check
 
 # hook <label> <want: substring, or empty for no output> <dir> [MORPH_IDENTITY]
