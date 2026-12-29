@@ -70,6 +70,11 @@ b ask ""  "tofu apply"
 b ask ""  "terragrunt apply"
 b ask ""  "helmfile apply"
 b ask ""  "kubectl run tmp --image=busybox"
+b allow "" "kubectl auth can-i create pods --subresource=exec -A"
+b allow "" "kubectl --context prod -n web auth can-i delete pods"
+b ask ""  "kubectl auth can-i create pods && kubectl delete pod x"
+b ask ""  'kubectl auth can-i create "$(kubectl delete pod x)"'
+b ask ""  "kubectl delete pod can-i"
 b ask ""  "echo hi && terraform apply"
 b ask ""  'echo $(terraform destroy)'
 b ask ""  'bash -c "helm upgrade rel ./chart"'

@@ -10,15 +10,21 @@ permissions:
 
 jobs:
   shell:
-    runs-on: ubuntu-latest
+    # macOS runs the scripts with its own bash 3.2 and BSD tools.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Warnings and errors fail the job; info notes such as SC2016 on the
       # deliberately single-quoted test commands do not.
       - name: shellcheck
+        if: runner.os == 'Linux'
         run: |
-          git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
+          git ls-files -z '*.sh' claude/bin | xargs -0 shellcheck --severity=warning
 
       - name: guard tests
         run: bash claude/tests/guards.sh
@@ -37,6 +43,9 @@ jobs:
 
       - name: learnings reply parsing
         run: bash claude/tests/learnings-reply.sh
+
+      - name: agent identity tests
+        run: bash claude/tests/identity.sh
 
   plugin:
     runs-on: ubuntu-latest

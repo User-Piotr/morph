@@ -41,6 +41,11 @@ row deny  "$I" Write "$T/.claude/agent-memory-local/morph-investigator-evil/x"  
 row deny  "$I" Write "$T/.claude/agent-memory-local/morph-implementer/x"
 row deny  "$I" NotebookEdit "$T/nb.ipynb"
 row deny  "$I" Write "/etc/passwd"
+ln -s "$T/sub" "$T/$MEM/out"; ln -s loop "$T/$MEM/loop"
+row deny  "$I" Write "$T/$MEM/out/x"                        # symlink out of the directory
+row deny  "$I" Write "$T/$MEM/loop"                         # symlink loop
+row deny  "$I" Write "$T/$MEM/missing/../../../x"           # .. below a missing directory
+row allow "$I" Write "$T/$MEM/new/deep/x.md"                # parents not created yet
 row allow sub:morph:implementer Write "$T/README.md"
 row allow main Write "$T/README.md"
 row allow top:morph:investigator Write "$T/README.md"       # no agent_id: not a subagent call
