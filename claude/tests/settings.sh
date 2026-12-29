@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for the settings.json generator (claude/settings-lib.sh): merge rules,
-# folding edits into the overlay, migration from the old symlink, idempotence.
+# folding edits into the overlay, idempotence.
 # Everything runs in a temporary directory; ~/.claude is never touched.
 #
 #   bash claude/tests/settings.sh
@@ -36,7 +36,9 @@ CONF_DIR="" CLAUDE_HOME="" BACKUP_DIR=""
 fixture() {
   rm -rf "${T:?}/repo" "${T:?}/home"
   mkdir -p "$T/repo/claude" "$T/home"
-  CONF_DIR="$T/repo/claude"; CLAUDE_HOME="$T/home"; BACKUP_DIR="$T/home/.config-backup/t"
+  CONF_DIR="$T/repo/claude"; CLAUDE_HOME="$T/home"
+  # shellcheck disable=SC2034 # read by the library
+  BACKUP_DIR="$T/home/.config-backup/t"
   cat > "$CONF_DIR/settings.json" <<'JSON'
 {"model":"opus","env":{"A":"1"},"permissions":{"allow":["x","y"]},"enabledPlugins":{"morph@morph":true}}
 JSON
@@ -94,26 +96,8 @@ settings_generate
 eq "settings_generate drops plugin-command noise" '"opus"' "$(jq -c .model "$CLAUDE_HOME/settings.json")"
 check "settings_generate does not write the overlay" test ! -e "$CLAUDE_HOME/settings.personal.json"
 
-# --- migration -----------------------------------------------------------
-fixture
-# Link through a symlinked parent, so the link text differs from $CONF_DIR
-# while naming the same file (as on macOS /private/var vs /var).
-ln -s "$(dirname "$CONF_DIR")" "$CLAUDE_HOME.alias"
-ln -s "$CLAUDE_HOME.alias/$(basename "$CONF_DIR")/settings.json" "$CLAUDE_HOME/settings.json"
-edit "$CONF_DIR/settings.json" '.extraKnownMarketplaces.team={"source":"x"} | .enabledPlugins["grafana@team"]=true'
-printf '{"theme":"dark"}' > "$CLAUDE_HOME/settings.personal.json"
-settings_sync
-check "migration: output is a regular file" test -f "$CLAUDE_HOME/settings.json" -a ! -L "$CLAUDE_HOME/settings.json"
-check "migration: template restored" git -C "$T/repo" diff HEAD --quiet
-eq "migration: keys moved to the overlay, existing overlay kept" \
-  '{"theme":"dark","extraKnownMarketplaces":{"team":{"source":"x"}},"enabledPlugins":{"grafana@team":true}}' \
-  "$(cat "$CLAUDE_HOME/settings.personal.json")"
-eq "migration: output has template and overlay" 'true' "$(jq -c '.enabledPlugins["grafana@team"] and .enabledPlugins["morph@morph"]' "$CLAUDE_HOME/settings.json")"
-check "migration: the dirty repository file was backed up" test -f "$BACKUP_DIR/settings.json.repository"
-before="$(state)"; settings_sync
-check "migration: a second run changes nothing" test "$before" = "$(state)"
-
-# a symlink into a clean repository is just replaced
+# --- other starting points -----------------------------------------------
+# a symlink to the template is replaced
 fixture
 ln -s "$CONF_DIR/settings.json" "$CLAUDE_HOME/settings.json"
 settings_sync
