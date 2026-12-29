@@ -13,3 +13,6 @@ The repository's own `AGENTS.md` outranks everything here. Read it first.
 - Aurora and OpenSearch: changes to parameter groups, instance classes, engine versions or snapshots can restart or replace a cluster. Say so in the plan.
 - Cost: note changes that scale spend (instance classes, NAT gateways, log retention, cross-AZ traffic).
 - AWS CLI: reads (`describe-*`, `list-*`, `get-*`) are fine. Anything that creates, modifies or deletes is a live mutation: hand the user the exact command.
+- Credentials: use the session's own. For another account, list the profiles (`aws configure list-profiles`) and use the one for that account; when more than one fits, or none does, ask the user (a subagent names the gap in its summary). Never set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or `AWS_SESSION_TOKEN`, or change the AWS configuration. On AccessDenied, report it; never retry with another profile.
+- Lambda configuration and ECS task definitions can hold plaintext secrets in environment variables. Read them only when the task needs them, never echo a value that looks like a secret, and report each one as a finding: it belongs in Secrets Manager or an SSM SecureString.
+- S3: prefer metadata (`list-objects-v2`, `head-object`) over contents. Download an object only when the task is about its contents, and never print what looks like credentials or personal data.

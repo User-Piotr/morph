@@ -444,6 +444,61 @@ morph identity check        # signs in and lacks cluster-wide write access?
   see all your credentials. `gh` keeps using your token. With Claude Code in
   Bedrock mode, Headroom does not route a session that has an identity.
 
+### Preparing the agent's access
+
+An identity is only as safe as the role behind it. `morph identity` does not
+create anything in AWS or Kubernetes; set this up once per organisation.
+
+**AWS.** Create an IAM Identity Center permission set and assign it to a
+separate user for the agent, one per person, so CloudTrail tells the two apart:
+
+- Start from `ViewOnlyAccess` and allow the missing reads one by one, such as
+  `iam:GetRole`. A forgotten read is then an `AccessDenied`, not a leak.
+  `ReadOnlyAccess` also reads S3 objects, which includes Terraform state and the
+  passwords in it.
+- Deny `secretsmanager:GetSecretValue`, `kms:Decrypt`, `s3:GetObject` and
+  `sts:AssumeRole`, in case someone widens the allow list later.
+- Keep at least one assignment per account. Removing the last one deletes the
+  role, and the next assignment creates it under another ARN.
+
+Give the agent its own `[sso-session]` in `~/.aws/config` and sign in to it, in
+your own terminal, as the agent user:
+
+```ini
+[sso-session acme-agent]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[profile acme-agent]
+sso_session = acme-agent
+sso_account_id = 111122223333
+sso_role_name = AgentReadOnly
+region = eu-west-1
+```
+
+**Kubernetes.** On EKS, add an access entry for the role (the full SSO role ARN,
+path included) with the group `agent-readonly`, no access policy and no custom
+username. Bind the group in RBAC:
+
+- the built-in `view` ClusterRole, which leaves out Secrets, exec and
+  port-forward;
+- a second ClusterRole with `get`, `list` and `watch` on nodes and the custom
+  resources you use; `view` is aggregated and cannot hold extra rules;
+- optionally `get` on `services/proxy`, limited by `resourceNames`. Check the
+  service first: some change state on a `GET`.
+
+On-premise, bind a ServiceAccount the same way. Then write a kubeconfig apart
+from yours:
+
+```bash
+aws eks update-kubeconfig --name <cluster> --profile acme-agent \
+  --kubeconfig ~/.kube/acme-agent --alias acme-agent
+```
+
+**Known gap: GitHub.** The agent uses your `gh` token. If it can push to a
+GitOps repository, it can change a cluster despite its read-only role.
+
 ## Requirements
 
 `bash`, `jq`, `git`, `uv`, `node` and the `claude` CLI. On Linux and WSL2 the
