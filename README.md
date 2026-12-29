@@ -19,7 +19,10 @@ Two tools are optional: [Headroom](https://pypi.org/project/headroom-ai) compres
 `MORPH_WITH_HEADROOM=1 MORPH_WITH_GRAPHIFY=1 ./install.sh`.
 
 Start a session with `morph` (it runs `claude` through Headroom when that is
-installed). Sessions start as **Morph**, the core agent.
+installed). Sessions start as **Morph**, the core agent. `morph --no-headroom`
+skips Headroom for one session: use it for production and review work, because
+compression can drop words from tool output. Morph switches off Headroom's usage
+upload.
 
 Domain knowledge comes from plugins. `devops` (Terraform, Helm, Kubernetes,
 AWS) is on; switch domains on or off in `/plugin`. A domain applies in every
@@ -74,3 +77,8 @@ It depends on `morph` and changes nothing here. See
 - [docs/reference.md](docs/reference.md) — layout, settings, safety, updates, gateways and Bedrock
 - [docs/graphify.md](docs/graphify.md) — the knowledge graph across repositories
 - `bash claude/tests/guards.sh` — the guard test table
+
+## License
+
+[MIT](LICENSE). Bundled third-party parts are listed in
+[THIRD_PARTY_NOTICES.md](plugins/morph/THIRD_PARTY_NOTICES.md).

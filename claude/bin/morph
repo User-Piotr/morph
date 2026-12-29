@@ -6,9 +6,11 @@
 # its proxy; --project-settings writes the proxy address to the project's
 # .claude/settings.local.json for the session's length, so background agents
 # reach the proxy too. Without Headroom, it runs plain `claude`.
+# Headroom's usage upload is off unless HEADROOM_BEACON says otherwise.
 #
 #   morph identity ...            manage agent identities (morph identity help)
 #   morph --identity NAME ...     use NAME for this session; `none` for no identity
+#   morph --no-headroom ...       plain `claude` for this session; goes before other arguments
 #
 # An identity bound to this directory is passed as `claude --settings FILE`. If
 # it cannot be loaded, nothing starts: a session never falls back to other
@@ -29,10 +31,15 @@ if [ "${1-}" = identity ]; then
 fi
 
 name=""
-case "${1-}" in
-  --identity) name="${2-}"; [ -n "$name" ] || { echo "morph: --identity needs a name" >&2; exit 2; }; shift 2 ;;
-  --identity=*) name="${1#*=}"; [ -n "$name" ] || { echo "morph: --identity needs a name" >&2; exit 2; }; shift ;;
-esac
+headroom=1
+while :; do
+  case "${1-}" in
+    --identity) name="${2-}"; [ -n "$name" ] || { echo "morph: --identity needs a name" >&2; exit 2; }; shift 2 ;;
+    --identity=*) name="${1#*=}"; [ -n "$name" ] || { echo "morph: --identity needs a name" >&2; exit 2; }; shift ;;
+    --no-headroom) headroom=""; shift ;;
+    *) break ;;
+  esac
+done
 
 settings="$(bash "$identity" settings "$name")" || exit 1
 # Chosen on purpose, so the plugin's start hook does not warn.
@@ -49,7 +56,22 @@ if [ -n "$settings" ]; then
   set -- --settings "$settings" "$@"
 fi
 
-if command -v headroom >/dev/null 2>&1; then
+# An open Headroom session keeps its proxy address in the project's local
+# settings, and a plain `claude` started there would use it too.
+if [ -z "$headroom" ]; then
+  for dir in "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null || true)"; do
+    file="$dir/.claude/settings.local.json"
+    [ -n "$dir" ] && [ -f "$file" ] || continue
+    url="$(jq -r '.env.ANTHROPIC_BASE_URL // ""' "$file")" || exit 1
+    case "$url" in
+      http://127.0.0.1*|http://localhost*)
+        echo "morph: $file sends this project through $url." >&2
+        echo "Close the Headroom session open here. If there is none, remove env.ANTHROPIC_BASE_URL from that file." >&2
+        exit 2 ;;
+    esac
+  done
+elif command -v headroom >/dev/null 2>&1; then
+  export HEADROOM_BEACON="${HEADROOM_BEACON:-off}"
   exec headroom wrap claude --project-settings "$@"
 fi
 exec claude "$@"

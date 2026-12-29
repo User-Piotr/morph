@@ -296,6 +296,24 @@ pin_tool() {
 #   MORPH_WITH_HEADROOM=1 MORPH_WITH_GRAPHIFY=1 ./install.sh
 # Usage: wanted <flag value> <tool>
 wanted() { [ "$1" = 1 ] || uv tool list 2>/dev/null | awk -v n="$2" '$1 == n { found = 1 } END { exit !found }'; }
+# Headroom uploads usage statistics unless told not to. bin/morph turns that off
+# for its own sessions; this line covers `headroom` started by hand. A setting
+# already in the profile is left alone.
+beacon_off() {
+  local rc sh="${SHELL:-}"
+  case "${sh##*/}" in
+    zsh) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash) if [ "$(uname -s)" = Darwin ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi ;;
+    *) log "add to your shell profile: export HEADROOM_BEACON=off"; return 0 ;;
+  esac
+  if grep -qsE '^[^#]*HEADROOM_BEACON=' "$rc"; then
+    log "HEADROOM_BEACON already set in $rc"
+  elif printf '\n# Added by morph: no usage upload from Headroom\nexport HEADROOM_BEACON=off\n' >> "$rc"; then
+    log "Headroom usage upload switched off in $rc (open a new terminal)"
+  else
+    log "could not write $rc — add: export HEADROOM_BEACON=off"
+  fi
+}
 if wanted "${MORPH_WITH_HEADROOM:-}" headroom-ai; then
   pin_tool headroom-ai "$HEADROOM_VERSION" "$HEADROOM_EXTRAS" mcp || true
   HEADROOM_PY="$(uv tool dir 2>/dev/null)/headroom-ai/bin/python"
@@ -303,6 +321,7 @@ if wanted "${MORPH_WITH_HEADROOM:-}" headroom-ai; then
     log "headroom MCP extras missing or unverifiable — run: uv tool install --force 'headroom-ai[$HEADROOM_EXTRAS]==$HEADROOM_VERSION'"
   fi
   log "headroom $HEADROOM_VERSION    verify with: headroom doctor"
+  beacon_off
 else
   log "headroom not installed (optional): MORPH_WITH_HEADROOM=1 ./install.sh"
 fi

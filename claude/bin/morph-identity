@@ -237,6 +237,9 @@ cmd_current() { resolve; }
 cmd_settings() {
   local name="${1-}"
   if [ -z "$name" ]; then name="$(resolve)"; fi
+  if [ -z "$name" ] && [ -f "$DB" ] && jq -e '.identities // {} | length > 0' "$DB" >/dev/null; then
+    note "none for this directory; anything the agent can reach, it reaches as you (set one: morph identity use NAME)"
+  fi
   if [ -z "$name" ] || [ "$name" = none ]; then return 0; fi
   generate "$name"
   note "using '$name'"
