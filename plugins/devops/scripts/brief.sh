@@ -15,16 +15,13 @@ case "$EVENT" in
   *) exit 0 ;;
 esac
 
-BRIEF='DevOps domain brief (plugin devops). Binding: load the named skill before working in its area.
-- Environment: AWS (EKS, Aurora, OpenSearch, IAM) and on-premise Kubernetes, many monorepos, Terraform, Helm, Argo CD, CI/CD pipelines.
-- Skills: devops:terraform, devops:helm, devops:kubernetes, devops:aws, devops:pipelines. Before any Terraform change load devops:terraform; likewise for Helm charts, Kubernetes manifests or cluster symptoms, AWS services and IAM, pipeline definitions.
-- Live systems: Terraform state and infrastructure, Helm releases, Kubernetes clusters, Argo CD apps, AWS accounts. Reads, plan, template, lint and dry-run or diff are fine; apply, destroy, install, upgrade, rollback, delete, sync and every kubectl write belong to the user. Hand over the exact command.
-- Conventions go to the agent-maintained section of AGENTS.md, as morph:learnings names it.
-- Shared base charts, Terraform modules and pipeline templates have many consumers: state the blast radius in the plan and check it in review.
-- Documentation: mcp__plugin_devops_aws-documentation for AWS service behaviour, limits and APIs; context7 for tool versions.
-- Validation to name in a plan: terraform fmt -recursive -check, validate, plan; tflint; Trivy; Semgrep; helm lint and template; kubectl diff --server-side. Recommend a staging smoke test before production.
-- Investigators: read-only kubectl get/describe/logs/events, helm get values, terraform state show, Argo CD reads; look for a skill or Grafana/Loki/Prometheus tools before searching from scratch.
-- Reviewers: also flag RBAC or IAM widening, and consumers of a changed shared chart or module that the plan does not name.'
+BRIEF='DevOps domain brief (plugin devops). Binding.
+- Load the matching skill before working in its area: devops:terraform, devops:helm, devops:kubernetes (manifests, cluster symptoms, Argo CD), devops:aws (services, IAM), devops:pipelines.
+- Live systems: Terraform state and infrastructure, Helm releases, Kubernetes clusters, Argo CD apps, AWS accounts. Reads, plan, template, lint, diff and dry-run are fine; every change belongs to the user, as an exact command.
+- Shared charts, modules and pipeline templates have many consumers: name them in the plan and check them in review. Reviewers also flag RBAC and IAM widening.
+- Plans name the validation commands from the skill, plus Trivy or Semgrep where the repository uses them, and a staging smoke test before production.
+- Investigations: look for Grafana, Loki or Prometheus tools before searching from scratch.
+- AWS behaviour, limits and APIs: mcp__plugin_devops_aws-documentation.'
 
 jq -n --arg e "$EVENT" --arg c "$BRIEF" \
   '{hookSpecificOutput: {hookEventName: $e, additionalContext: $c}}'
