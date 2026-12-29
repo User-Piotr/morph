@@ -169,8 +169,12 @@ would go through it anyway; do not mix both kinds of session in one repository.
 
 Headroom uploads usage statistics by default. `morph` sets
 `HEADROOM_BEACON=off`, and `install.sh` adds the same line to your zsh or bash
-profile for `headroom` started by hand. To allow the upload, set the variable to
-`on` there. `headroom telemetry` shows the current state.
+profile for `headroom` started by hand. A persistent proxy (`headroom install`)
+reads neither, so `install.sh` also writes the switch into its manifest in
+`~/.headroom/deploy/` and restarts it, which interrupts running sessions for a
+moment. To allow the upload, set the variable to `on` in your profile and in
+`base_env` of that manifest. `headroom telemetry` shows the state of the current
+shell, not of a persistent proxy.
 
 Traffic reaches the Headroom proxy only in sessions started with `morph`,
 which runs `headroom wrap claude --project-settings`; a bare `claude` goes

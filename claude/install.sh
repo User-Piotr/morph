@@ -246,6 +246,27 @@ beacon_off() {
     log "could not write $rc — add: export HEADROOM_BEACON=off"
   fi
 }
+# A persistent proxy (`headroom install`) starts from its own manifest and never
+# sees the shell profile or bin/morph, so the switch goes into the manifest. One
+# already set there is left alone, and so is everything when this run has
+# HEADROOM_BEACON=on.
+proxy_beacon_off() {
+  local m p
+  case "${HEADROOM_BEACON:-off}" in on|1|true|yes) return 0 ;; esac
+  for m in "${HEADROOM_WORKSPACE_DIR:-$HOME/.headroom}"/deploy/*/manifest.json; do
+    [ -f "$m" ] || continue
+    jq -e '.base_env.HEADROOM_BEACON' "$m" >/dev/null 2>&1 && continue
+    p="$(basename "$(dirname "$m")")"
+    # The manifest can hold keys: the copy is owner-only from the start.
+    if ! (umask 077; jq '.base_env.HEADROOM_BEACON = "off"' "$m" > "$m.morph") || ! mv "$m.morph" "$m"; then
+      rm -f "$m.morph"; log "WARNING: could not change $m; the Headroom proxy $p still uploads usage"
+    elif headroom install restart --profile "$p" >/dev/null 2>&1; then
+      log "Headroom proxy $p restarted with the usage upload off"
+    else
+      log "WARNING: Headroom proxy $p uploads usage until it restarts — run: headroom install restart --profile $p (a scheduled one: restart the machine)"
+    fi
+  done
+}
 if wanted "${MORPH_WITH_HEADROOM:-}" headroom-ai; then
   pin_tool headroom-ai "$HEADROOM_VERSION" "$HEADROOM_EXTRAS" mcp || true
   HEADROOM_PY="$(uv tool dir 2>/dev/null)/headroom-ai/bin/python"
@@ -254,6 +275,7 @@ if wanted "${MORPH_WITH_HEADROOM:-}" headroom-ai; then
   fi
   log "headroom $HEADROOM_VERSION    verify with: headroom doctor"
   beacon_off
+  proxy_beacon_off
 else
   log "headroom not installed (optional): MORPH_WITH_HEADROOM=1 ./install.sh"
 fi
