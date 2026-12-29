@@ -2,7 +2,6 @@
   "syncClaudeAiSkills": false,
   "env": {
     "ENABLE_TOOL_SEARCH": "true",
-    "CAVEMAN_DEFAULT_MODE": "lite",
     "CHECKPOINT_DISABLE": "1"
   },
   "attribution": {
@@ -131,12 +130,7 @@
       }
     ]
   },
-  "statusLine": {
-    "type": "command",
-    "command": "bash \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/caveman-statusline.sh\""
-  },
   "enabledPlugins": {
-    "caveman@caveman": true,
     "morph@morph": true,
     "devops@morph": true
   },
@@ -148,13 +142,6 @@
         "ref": "stable"
       },
       "autoUpdate": true
-    },
-    "caveman": {
-      "source": {
-        "source": "github",
-        "repo": "JuliusBrussee/caveman",
-        "ref": "v4.0.1"
-      }
     }
   },
   "sandbox": {

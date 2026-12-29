@@ -29,7 +29,4 @@ check "aws-documentation (plugins/devops/.claude-plugin/plugin.json)" "$AWS_DOCU
   "$(jq -r '.mcpServers["aws-documentation"].args[] | select(startswith("awslabs.aws-documentation-mcp-server@")) | ltrimstr("awslabs.aws-documentation-mcp-server@")' \
      "$ROOT/plugins/devops/.claude-plugin/plugin.json")"
 
-check "caveman ref (claude/settings.json)" "$CAVEMAN_REF" \
-  "$(jq -r '.extraKnownMarketplaces.caveman.source.ref // empty' "$ROOT/claude/settings.json")"
-
 exit "$FAIL"

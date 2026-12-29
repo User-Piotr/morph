@@ -32,7 +32,12 @@
 # several MB of JSONL, most of it tool output and thinking blocks. The digest
 # keeps prompts, replies, Bash commands, edited paths and errors — roughly 4%
 # of the bytes, which is what makes one cheap Sonnet call enough.
+#
+# Off unless MORPH_LEARNINGS_AUTO=1, because it is one more model call after
+# most sessions. morph's own closing step proposes learnings without it.
 set -uo pipefail
+
+[[ "${MORPH_LEARNINGS_AUTO:-}" == 1 ]] || exit 0
 
 # Recursion guard: the headless run below ends a session of its own, which
 # would fire this hook again.

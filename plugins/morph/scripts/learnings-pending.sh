@@ -20,7 +20,13 @@ CWD="$(jq -r '.cwd // empty' <<<"$INPUT" 2>/dev/null)"
 REPO="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)"
 [[ -n "$REPO" ]] || exit 0
 
+# learnings-queue.sh writes to the main checkout, a session in a worktree to the
+# worktree: read the worktree's file, or the main checkout's when it has none.
 REVIEW="$REPO/.claude/claude-md-review.md"
+if [[ ! -f "$REVIEW" ]]; then
+  COMMON="$(git -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  REVIEW="${COMMON%/*}/.claude/claude-md-review.md"
+fi
 
 # Entry headings look like `## 2026-09-12 — title`; applied ones carry APPLIED.
 # Count only DATED headings: a file titled `## Proposed learnings` would
@@ -46,7 +52,7 @@ fi
 
 if [[ "$PENDING" -gt 0 ]]; then
 
-  printf '%s unapplied learnings proposal(s) sit in .claude/claude-md-review.md, queued by earlier sessions in this repository. Nothing there is in effect until a human moves it into AGENTS.md. Raise them when the current task reaches a natural pause — summarise each in a line and ask whether to apply, edit, or drop it. Do not apply them unprompted. Compare each against what AGENTS.md says now: an entry whose content is already there was applied and never marked, so offer to append " — APPLIED" to its heading instead of raising it again next session.\n' "$PENDING"
+  printf '%s unapplied learnings proposal(s) sit in %s, queued by earlier sessions in this repository. Nothing there is in effect until a human moves it into AGENTS.md. Raise them when the current task reaches a natural pause — summarise each in a line and ask whether to apply, edit, or drop it. Do not apply them unprompted. Compare each against what AGENTS.md says now: an entry whose content is already there was applied and never marked, so offer to append " — APPLIED" to its heading instead of raising it again next session.\n' "$PENDING" "$REVIEW"
 fi
 [[ -z "$SUGGEST" ]] || printf '%s\n' "$SUGGEST"
 exit 0
