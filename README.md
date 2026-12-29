@@ -8,7 +8,7 @@ and learns a domain from the plugins you switch on.</p>
 ## Install
 
 ```bash
-git clone https://github.com/User-Piotr/morph.git ~/Repositories/morph
+git clone -b stable https://github.com/User-Piotr/morph.git ~/Repositories/morph
 cd ~/Repositories/morph
 cp .env.example .env      # optional: CONTEXT7_API_KEY
 ./install.sh
@@ -55,7 +55,7 @@ role, the cluster access and the limits.
 | Part | What it does |
 |---|---|
 | **morph** (plugin, always on) | `morph:morph` plans, asks for approval, delegates, reviews. `implementer` writes the code, `investigator` reads and diagnoses, `reviewer` grades the diff. Skills for branches, commits and PRs, and for keeping `AGENTS.md` learnings. |
-| **devops** (plugin, opt-in) | Terraform, Helm, Kubernetes, AWS and pipeline skills, the AWS docs server, and a short brief that tells every agent when to load them. |
+| **devops** (plugin, on by default) | Terraform, Helm, Kubernetes, AWS and pipeline skills, the AWS docs server, and a short brief that tells every agent when to load them. |
 | **morph identity** (command) | Read-only AWS and Kubernetes credentials for the agent, chosen per project. |
 | **claude/** (policy) | Sandbox, permissions, and guards that make Terraform, Helm, Kubernetes, Argo CD, `git push` and GitHub writes ask first, and refuse them to subagents. They read the command, not what a script does, and leave the `aws` CLI to a read-only identity. |
 
@@ -64,7 +64,7 @@ role, the cluster access and the limits.
 1. You ask. Morph reads the repo, then writes a plan to `.claude/plans/`.
 2. You approve it. The implementer does the work and validates it (lint, dry-run, plan).
 3. A reviewer checks shared changes. You get the exact commands for anything live.
-4. When the session ends, anything worth remembering waits in `.claude/claude-md-review.md` for you to accept.
+4. When the task closes, anything worth remembering waits in `.claude/claude-md-review.md` for you to accept.
 
 ## Add your own domain
 

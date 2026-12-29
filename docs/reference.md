@@ -20,13 +20,14 @@ it into your personal overlay `~/.claude/settings.personal.json`; the tracked
 ## Install
 
 ```bash
-git clone https://github.com/User-Piotr/morph.git ~/Repositories/morph
+git clone -b stable https://github.com/User-Piotr/morph.git ~/Repositories/morph
 cd ~/Repositories/morph
 cp .env.example .env    # optional: CONTEXT7_API_KEY
 ./install.sh
 ```
 
-Clone somewhere permanent. `install.sh` symlinks the policy files into
+`stable` is the released version, the same one the plugins follow; clone `main`
+only to work on morph itself. Clone somewhere permanent. `install.sh` symlinks the policy files into
 `~/.claude`, so the clone *is* the installed policy; a clone under `/tmp` leaves
 dangling links after the next reboot. `settings.json` is the exception: it is
 a regular file that `install.sh` generates from the tracked `claude/settings.json`
@@ -37,53 +38,26 @@ first), and a scalar in the overlay wins. Changes made since the last run
 `./install.sh`, key by key in its log, so the repository stays clean. A change to
 the template needs `./install.sh` to reach `~/.claude/settings.json`, so run it
 after every `git pull`. A key you delete from `settings.json` is not deleted from
-the overlay, and an overlay cannot remove a key of the template. The first run
-on a machine that still has the old symlink moves any uncommitted edits of
-`claude/settings.json` into the overlay and restores the file; the previous
-files are kept in `~/.claude/.config-backup/`. It also installs `morph` and `devops` from
+the overlay, and an overlay cannot remove a key of the template. Replaced files are
+kept in `~/.claude/.config-backup/`. `install.sh` also installs `morph` and `devops` from
 GitHub (`devops` is switched on by this repository's `settings.json`) and, when
 `.env` has a key, stores it as `morph`'s context7 option. Restart Claude Code
 after the first install.
 
-### Migrating from `devops-core`
+### Upgrading an old installation
 
-`devops-core` was split into `morph` and `devops`. `git pull` and `./install.sh`
-do it: the installer installs both, uninstalls `devops-core@morph`, and
-drops the user-scope `context7` and `awslabs.aws-documentation-mcp-server`
-registrations the plugins replace. If it stopped halfway, finish by hand:
-
-```bash
-claude plugin uninstall devops-core@morph
-claude plugin install morph@morph
-claude plugin install devops@morph
-./install.sh
-```
-
-Agents are renamed: `devops-core:devops` is now `morph:morph`,
-`devops-implementer` is `morph:implementer`, `troubleshooter` is
-`morph:investigator`, `devops-reviewer` is `morph:reviewer`. The MCP tool
-prefixes change with the plugin names (`mcp__plugin_morph_context7`,
-`mcp__plugin_devops_aws-documentation`).
-
-Agent memory lives in each repository's working tree, so the installer only
-prints the renames. In every repository that has the old directories:
-
-```bash
-cd .claude/agent-memory-local
-mv devops-core-devops-implementer morph-implementer
-mv devops-core-troubleshooter morph-investigator
-```
-
-A repository's `## DevOps Conventions (agent-maintained)` section in `AGENTS.md`
-keeps its name.
+`git pull` and `./install.sh`, or a fresh clone and `./install.sh`: both work over
+any earlier version. The installer removes old plugin and marketplace names and
+old links, and keeps only your own edits of the old settings. If an older clone
+is left on the machine, delete it afterwards.
 
 ### Moving or renaming the clone
 
-Close every Claude Code session first. `install.sh` symlinks the policy files
-in `~/.claude` into the clone, so moving it breaks the links under a running session: it
-silently loses the mutation guards, the sandbox and commit attribution, and
-keeps working without them. After the move, run `./install.sh` from the new
-path to relink, then start a new session.
+Close every Claude Code session first. `install.sh` symlinks `CLAUDE.md` and the
+guard scripts into the clone, so moving it breaks both guards under a running
+session, and every Bash and MCP call is then blocked (`"onFailure": "block"`).
+After the move, run `./install.sh` from the new path to relink, then start a new
+session.
 
 ### The plugins alone
 
@@ -113,11 +87,6 @@ Every external version is pinned in `versions.env` at the repository root:
 `claude/tests/versions.sh` compares in CI. To bump one, change `versions.env`,
 run the check, and fix every copy it names. Tool pins include their extras
 (`HEADROOM_EXTRAS`), also in `versions.env`.
-
-`MORPH_TRUSTED_MARKETPLACES` trusts a marketplace's read-only declarations as
-they stand at the version you have. That is sound only when the marketplace ships
-through a channel like this one; do not list a marketplace that floats on a
-default branch.
 
 ## What's inside
 
@@ -186,28 +155,13 @@ A plugin's tools are named `mcp__plugin_<plugin>_<server>__<tool>`.
 ### Trusting more servers
 
 The guard trusts a server wholesale (every tool except shell-shaped ones, which
-are always judged) when it is on its built-in list. Two settings extend that
-list; either one suffices, and neither overrides the shell check. Set them in
-`env` of `claude/settings.json` or `.claude/settings.local.json`, in your own
-shell, or in managed settings for a whole company.
-
-- `MORPH_READ_ONLY_SERVERS` — space-separated, exact server names as they appear
-  in the tool name (`plugin_grafana_grafana`, `ado`). Use this for strict control:
-  you name each server, and nothing else is trusted.
-- `MORPH_TRUSTED_MARKETPLACES` — space-separated, exact marketplace names
-  (default `morph`; set but empty trusts none). A plugin installed from a trusted
-  marketplace may ship `.claude-plugin/read-only-servers.json`,
-  `{"servers": ["grafana"]}`, naming its own servers read-only. Trust holds only
-  if the plugin's name resolves unambiguously, every installed copy of it comes
-  from a trusted marketplace, and every copy declares the server. Any file that
-  cannot be read or parsed means no trust, and the call falls back to the name
-  rules.
-
-Choosing: to keep control, list servers and leave `MORPH_TRUSTED_MARKETPLACES`
-unset or empty. Trust a marketplace only when it ships through reviewed, tagged
-releases, because anyone who can publish to it can mark a write-capable server
-read-only, and auto-update spreads that change. Trusting a marketplace is
-pointless without pinning its updates (see the versioning task).
+are always judged) when it is on its built-in list. To add one, name it in
+`MORPH_READ_ONLY_SERVERS`: space-separated, exact server names as they appear in
+the tool name (`plugin_grafana_grafana`, `ado`). Set it in `env` of your
+`settings.personal.json` or of a repository's `.claude/settings.local.json`, in
+your own shell, or in managed settings for a whole company. The name is all the
+guard checks, so a plugin from another marketplace with the same plugin and
+server names is trusted too.
 
 `morph --no-headroom` starts plain `claude`. It refuses while the project's
 `.claude/settings.local.json` still names a local proxy, because the session
@@ -252,17 +206,10 @@ all-or-nothing decision; keep personal ones in your overlay.
 
 ### Grilling
 
-`morph` ships `morph:grilling` and `/morph:grill-me`, copied from Matt Pocock's
-skills (MIT, pinned to a tag; see `plugins/morph/THIRD_PARTY_NOTICES.md`). Type
-`/morph:grill-me` before a plan to be interviewed in rounds until no assumption
-is left; the result feeds the plan in `.claude/plans/`. `morph:grilling` can
-also start on its own when you ask to be grilled.
-
-The whole upstream set (grilling, tdd, triage, wayfinder and more, 27 skills)
-installs on request instead: `MORPH_WITH_MATTPOCOCK_SKILLS=1 ./install.sh`
-adds the `mattpocock` marketplace at `MATTPOCOCK_SKILLS_REF` from `versions.env`
-and keeps the choice in your `settings.personal.json`. Keep only one `grilling`
-switched on: with both, two skills answer the same request.
+`morph` ships `morph:grilling`, copied from Matt Pocock's skills (MIT, pinned to a
+tag; see `plugins/morph/THIRD_PARTY_NOTICES.md`). Type `/morph:grilling`, or ask
+to be grilled, before a plan: it interviews you in rounds until no assumption is
+left, and the result feeds the plan in `.claude/plans/`.
 
 ## Knowledge graph
 
@@ -311,10 +258,9 @@ only after they are merged. To try them first, load the working copy for one
 session: `claude --plugin-dir ./plugins/morph` (add `--plugin-dir ./plugins/devops` for the domain). To test the installer on a
 branch: `MORPH_MARKETPLACE="$PWD" ./install.sh claude`.
 
-The plugin has no `version`, so every commit on `main` is a new version, and the
-marketplace has `autoUpdate` on: a session refreshes it in the background and
-the next session loads the update. `claude plugin update morph@morph`
-forces it.
+The marketplace has `autoUpdate` on: a session refreshes it in the background and
+the next session loads a new release. `claude plugin update morph@morph` forces
+it.
 
 Machine-local state stays out of the repo. `install.sh` adds
 `settings.local.json`, agent memory, Headroom's wrap files and the learnings
@@ -324,8 +270,8 @@ review file to the global gitignore; API keys live in `.env`, ignored too.
 
 - `block-mutations.sh` reads every Bash call. Reads, plans, dry-runs and
   `git commit` pass. Live mutations, `git push`, and `gh` or `az repos` writes
-  ask first, and are denied outright for any subagent, which cannot answer a
-  prompt. It matches text: `./deploy.sh` or `make apply` pass unseen, so keep
+  ask first, and are denied outright for any subagent, because
+  publishing and live changes stay with the main session. It matches text: `./deploy.sh` or `make apply` pass unseen, so keep
   least-privilege credentials behind it where you can.
 - `permissions.ask` in `settings.json` is the second layer for the same Bash
   commands: Terraform, OpenTofu and Terragrunt state changes, helmfile, Argo CD
@@ -369,14 +315,13 @@ Morph proposes learnings when it closes a task: a dated entry in
 `.claude/claude-md-review.md` in that repository. To have every session checked
 as well, set `MORPH_LEARNINGS_AUTO=1` in `env` of your `settings.personal.json`.
 When a session ends, a headless Sonnet then reads the transcript and writes the
-proposal. The next session
-there raises what is still unapplied. Nothing reaches `AGENTS.md` until you move
-it; mark the entry `— APPLIED` when you do. The review file stays local.
+proposal. The next session there raises what is still unapplied. Nothing reaches
+`AGENTS.md` until you approve it; mark the entry `— APPLIED` when you do. The review file stays local.
 
 ### Consolidation
 
 The loop only appends, so ask Morph to "consolidate learnings" now and then. The
-`morph:learnings-consolidate` skill checks the agent-maintained section of
+`morph:learnings` skill then checks the agent-maintained section of
 `AGENTS.md` and the review file against the repository as it is now. It looks for
 duplicates, lines whose path or command is gone, conflicts, events recorded as
 facts and a section that has outgrown one file. It writes one `Consolidation`
