@@ -404,8 +404,55 @@ the plugin, which cannot set `env`:
   Bedrock: Headroom's upstream has to point at the gateway. Check Headroom's
   proxy options for the setting before relying on it.
 
+## Agent identities
+
+By default a session can use whatever credentials the sandbox leaves readable,
+such as `~/.kube/config`; sandboxed `aws` and `az` find no stored login. An
+identity gives it an AWS profile, a kubeconfig or
+both, and hides yours:
+
+```bash
+morph identity add acme --aws-profile acme-agent --kubeconfig ~/.kube/acme-agent
+cd ~/Repositories/acme-api && morph identity use acme
+morph                       # every session here now runs as acme
+morph identity check        # signs in and lacks cluster-wide write access?
+```
+
+- **Scope.** `use NAME` binds the repository you are in, `use NAME DIR` binds a
+  directory and everything under it, and `use NAME --global` covers every
+  directory without a binding. The nearest one wins. `use none` switches the
+  global identity off for one directory; `morph --identity NAME` changes one
+  session.
+- **Where it lives.** `~/.config/morph/identities.json` holds identities and
+  bindings; nothing is written to the project, `~/.claude/settings.json` or
+  `settings.personal.json`. At each start `morph` generates
+  `~/.config/morph/settings/<name>.json` and passes it as
+  `claude --settings`, which ranks above those files and merges its lists with
+  theirs. `morph identity show` prints it. Project settings cannot do this:
+  Claude Code ignores an `allowRead` there for a credential location it hides.
+- **AWS.** The profile needs its own `[sso-session]`, signed in as an agent
+  user or one with only read-only roles. The session can read that token, and
+  the token fetches every role its user has. `add` refuses a session that
+  another configured profile uses with a different role.
+- **Failure.** If the identity cannot be loaded, `morph` does not start.
+- **Background sessions** keep the settings they started with. After binding a
+  directory, run `claude stop <id>` and resume the session with `morph`.
+- **Warning.** A session that starts in a bound directory without an identity
+  says so.
+- **Limits.** A session started with plain `claude` has no identity. Commands
+  in `excludedCommands`, and commands you approve to run outside the sandbox,
+  see all your credentials. `gh` keeps using your token. With Claude Code in
+  Bedrock mode, Headroom does not route a session that has an identity.
+
 ## Requirements
 
 `bash`, `jq`, `git`, `uv`, `node` and the `claude` CLI. On Linux and WSL2 the
 sandbox also needs `bubblewrap` and `socat`; without them Claude Code warns once
 and runs commands unsandboxed. macOS needs neither.
+
+When the sandbox blocks a command, Claude may ask to run it outside. The
+template's `Bash(dangerouslyDisableSandbox:true)` ask rule makes that a prompt
+in every permission mode, auto mode included. An approved command sees every
+credential you have, so read it before you approve. The template keeps
+credential directories out of `sandbox.filesystem.allowWrite`, because write
+access makes a location the sandbox hides readable again.

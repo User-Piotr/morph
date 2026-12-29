@@ -324,6 +324,7 @@ if [ -e "$BIN_DIR/morph" ] && [ ! -L "$BIN_DIR/morph" ]; then
 else
   ln -sfn "$CONF_DIR/bin/morph" "$BIN_DIR/morph"
   log "start sessions with: morph    verify with: headroom doctor"
+  log "give agents their own AWS and Kubernetes access: morph identity help"
   case ":$PATH:" in *":$BIN_DIR:"*) ;; *) log "$BIN_DIR is not on PATH — add it to your shell profile" ;; esac
 fi
 

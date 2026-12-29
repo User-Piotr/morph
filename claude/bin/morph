@@ -7,7 +7,48 @@
 # .claude/settings.local.json for the session's length, so background agents
 # reach the proxy too. Without Headroom, it runs plain `claude`.
 #
-# Arguments go to claude unchanged: `morph --resume`, `morph -p "..."`.
+#   morph identity ...            manage agent identities (morph identity help)
+#   morph --identity NAME ...     use NAME for this session; `none` for no identity
+#
+# An identity bound to this directory is passed as `claude --settings FILE`. If
+# it cannot be loaded, nothing starts: a session never falls back to other
+# credentials silently. Other arguments go to claude unchanged:
+# `morph --resume`, `morph -p "..."`.
+set -euo pipefail
+
+self="${BASH_SOURCE[0]}"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+identity="$(dirname "$self")/morph-identity"
+
+if [ "${1-}" = identity ]; then
+  shift
+  exec bash "$identity" "$@"
+fi
+
+name=""
+case "${1-}" in
+  --identity) name="${2-}"; [ -n "$name" ] || { echo "morph: --identity needs a name" >&2; exit 2; }; shift 2 ;;
+  --identity=*) name="${1#*=}"; [ -n "$name" ] || { echo "morph: --identity needs a name" >&2; exit 2; }; shift ;;
+esac
+
+settings="$(bash "$identity" settings "$name")" || exit 1
+# Chosen on purpose, so the plugin's start hook does not warn.
+if [ "$name" = none ]; then export MORPH_IDENTITY=none; fi
+if [ -n "$settings" ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      --) break ;;
+      --settings|--settings=*)
+        echo "morph: --settings would replace the agent identity; add --identity none to use your own file" >&2
+        exit 2 ;;
+    esac
+  done
+  set -- --settings "$settings" "$@"
+fi
+
 if command -v headroom >/dev/null 2>&1; then
   exec headroom wrap claude --project-settings "$@"
 fi
